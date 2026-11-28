@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import { and, asc, desc, eq, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, lt, ne, sql } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
   appointments,
@@ -32,6 +32,8 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const { receiptImage: _omitReceipt, ...appointmentListColumns } = getTableColumns(appointments);
 
 const app = express();
 // Detrás de un proxy/túnel (Cloudflare, nginx) hay que confiar en él para ver la IP real.
@@ -535,7 +537,10 @@ app.get('/api/admin/overview', requireAdmin, async (_req: AuthRequest, res) => {
           .from(galleryItems)
           .orderBy(asc(galleryItems.sortOrder), asc(galleryItems.id)),
         db
-          .select()
+          .select({
+            ...appointmentListColumns,
+            hasReceipt: sql<boolean>`${appointments.receiptImage} <> ''`,
+          })
           .from(appointments)
           .orderBy(desc(appointments.createdAt), desc(appointments.id)),
       ]);
@@ -550,6 +555,27 @@ app.get('/api/admin/overview', requireAdmin, async (_req: AuthRequest, res) => {
   } catch (error) {
     console.error('Error loading admin overview:', error);
     res.status(500).json({ error: 'No se pudo cargar el panel administrativo.' });
+  }
+});
+
+app.get('/api/admin/appointments/:id/receipt', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'ID de cita inválido.' });
+    }
+    const rows = await db
+      .select({ receiptImage: appointments.receiptImage })
+      .from(appointments)
+      .where(eq(appointments.id, id))
+      .limit(1);
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Cita no encontrada.' });
+    }
+    res.json({ receiptImage: rows[0].receiptImage });
+  } catch (error) {
+    console.error('Error loading receipt:', error);
+    res.status(500).json({ error: 'No se pudo cargar el comprobante.' });
   }
 });
 

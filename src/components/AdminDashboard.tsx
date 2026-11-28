@@ -654,6 +654,31 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
     }
   };
 
+  // Comprobante de la cita abierta (se pide bajo demanda; el listado no lo incluye)
+  const [receiptData, setReceiptData] = useState('');
+  const [receiptLoading, setReceiptLoading] = useState(false);
+  const openApptId = selectedAppointment?.id;
+  const openApptHasReceipt = Boolean(selectedAppointment?.receiptReference);
+  useEffect(() => {
+    setReceiptData('');
+    if (!openApptId || !openApptHasReceipt) return;
+    let cancelled = false;
+    setReceiptLoading(true);
+    authorizedFetch(`/api/admin/appointments/${openApptId}/receipt`)
+      .then((data) => {
+        if (!cancelled) setReceiptData(data.receiptImage || '');
+      })
+      .catch(() => {
+        if (!cancelled) setReceiptData('');
+      })
+      .finally(() => {
+        if (!cancelled) setReceiptLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openApptId, openApptHasReceipt, authorizedFetch]);
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--clinic-surface)]">
@@ -1939,12 +1964,18 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                 <p className="text-xs text-[var(--clinic-muted)] mb-2 self-start font-medium">
                   Comprobante subido por el paciente
                 </p>
-                {selectedAppointment.receiptImage ? (
+                {selectedAppointment.receiptReference ? (
+                  receiptLoading || !receiptData ? (
+                    <div className="w-full rounded border border-dashed border-[var(--clinic-border)] bg-white p-6 text-center text-xs text-[var(--clinic-muted)]">
+                      {receiptLoading ? 'Cargando comprobante...' : 'No se pudo cargar el comprobante.'}
+                    </div>
+                  ) : (
                   <SafeImage
-                    src={selectedAppointment.receiptImage}
+                    src={receiptData}
                     alt={`Comprobante ${selectedAppointment.receiptReference}`}
                     className="w-full max-h-80 object-contain rounded bg-white border border-[var(--clinic-border)]"
                   />
+                  )
                 ) : (
                   <div className="w-full rounded border border-dashed border-[var(--clinic-border)] bg-white p-6 text-center text-xs text-[var(--clinic-muted)]">
                     El paciente aún no envió su comprobante de pago.

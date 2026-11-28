@@ -30,7 +30,7 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-1}
       SQL_HOST: postgres
       SQL_DB_NAME: ${SQL_DB_NAME:-clinic_reservas}
-      SQL_USER: ${SQL_USER:-clinic_admin}
+      SQL_USER: ${SQL_USER:-clinic_app}
       SQL_PASSWORD: ${SQL_PASSWORD:-changeme_strong_password}
       SQL_ADMIN_USER: ${SQL_ADMIN_USER:-clinic_admin}
       SQL_ADMIN_PASSWORD: ${SQL_ADMIN_PASSWORD:-changeme_strong_password}

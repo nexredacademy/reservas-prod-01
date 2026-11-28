@@ -76,7 +76,8 @@ export interface Appointment {
   patientPhone: string;
   notes: string;
   status: AppointmentStatus;
-  receiptImage: string;
+  receiptImage?: string;
+  hasReceipt?: boolean;
   receiptReference: string;
   receiptPayerName: string;
   receiptBank: string;
