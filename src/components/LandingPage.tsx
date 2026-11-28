@@ -1,7 +1,7 @@
-import { FormEvent, useState } from 'react';
+import { ChangeEvent, FormEvent, useState } from 'react';
 import { ArrowRight, CalendarCheck, MapPin, Menu, Phone, Search, X } from 'lucide-react';
 import { ClinicSettings, Doctor, GalleryItem, Specialty } from '../types/clinic';
-import { DAY_LABELS, formatCurrency } from '../lib/imageUpload';
+import { compressImageFileToDataUrl, DAY_LABELS, formatCurrency } from '../lib/imageUpload';
 import { BookingSection } from './BookingSection';
 import { SafeImage } from './SafeImage';
 
@@ -21,12 +21,17 @@ interface LookupResult {
   durationMinutes: number;
   priceCents: number;
   patientName: string;
-  status: 'pending_validation' | 'confirmed' | 'cancelled';
+  status: 'pending_payment' | 'pending_validation' | 'confirmed' | 'cancelled';
   paymentVerified: boolean;
   emailNotificationSent: boolean;
+  createdAt: string;
 }
 
 const STATUS_LABELS: Record<LookupResult['status'], { label: string; colorClass: string }> = {
+  pending_payment: {
+    label: 'Horario reservado · pendiente de pago',
+    colorClass: 'text-sky-800 bg-sky-50 border-sky-200',
+  },
   pending_validation: {
     label: 'Pendiente de validación de pago',
     colorClass: 'text-amber-800 bg-amber-50 border-amber-200',
@@ -68,11 +73,75 @@ export function LandingPage({
   const [lookupError, setLookupError] = useState('');
   const [lookupResult, setLookupResult] = useState<LookupResult | null>(null);
 
+  // Adjuntar comprobante después de reservar
+  const [rcImage, setRcImage] = useState('');
+  const [rcFileName, setRcFileName] = useState('');
+  const [rcRef, setRcRef] = useState('');
+  const [rcPayer, setRcPayer] = useState('');
+  const [rcBank, setRcBank] = useState('');
+  const [rcSending, setRcSending] = useState(false);
+  const [rcError, setRcError] = useState('');
+
   const handleChooseSpecialty = (id: number) => {
     setSelectedSpecialtyId(id);
     const el = document.getElementById('reservar');
     if (el) {
       el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  const handleReceiptFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setRcImage(await compressImageFileToDataUrl(file, 1400, 0.84));
+      setRcFileName(file.name);
+      setRcError('');
+    } catch (err) {
+      setRcError(err instanceof Error ? err.message : 'No se pudo procesar la imagen.');
+    }
+  };
+
+  const handleAttachReceipt = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!lookupResult) return;
+    if (!rcImage) {
+      setRcError('Adjunta la imagen del comprobante.');
+      return;
+    }
+    if (rcRef.trim().length < 2 || rcPayer.trim().length < 2) {
+      setRcError('Ingresa el número de transacción y el nombre del titular.');
+      return;
+    }
+    setRcSending(true);
+    setRcError('');
+    try {
+      const res = await fetch(
+        `/api/public/appointments/${encodeURIComponent(lookupResult.bookingCode)}/receipt`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: lookupEmail.trim(),
+            receiptImage: rcImage,
+            receiptReference: rcRef.trim(),
+            receiptPayerName: rcPayer.trim(),
+            receiptBank: rcBank.trim(),
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'No se pudo registrar el comprobante.');
+      setLookupResult({ ...lookupResult, status: 'pending_validation' });
+      setRcImage('');
+      setRcFileName('');
+      setRcRef('');
+      setRcPayer('');
+      setRcBank('');
+    } catch (err) {
+      setRcError(err instanceof Error ? err.message : 'No se pudo registrar el comprobante.');
+    } finally {
+      setRcSending(false);
     }
   };
 
@@ -107,9 +176,12 @@ export function LandingPage({
           {/* Zona 1: Wordmark de una sola línea */}
           <a
             href="#inicio"
-            className="font-display text-lg md:text-xl font-semibold tracking-tight text-[var(--clinic-ink)] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 font-display text-lg md:text-xl font-semibold tracking-tight text-[var(--clinic-ink)] whitespace-nowrap shrink-0"
           >
-            {settings.clinicName}
+            {settings.logoUrl && (
+              <img src={settings.logoUrl} alt="" className="h-9 w-auto max-w-[120px] object-contain" />
+            )}
+            <span>{settings.clinicName}</span>
           </a>
 
           {/* Zona 2: Enlaces limpios de una sola línea */}
@@ -545,6 +617,107 @@ export function LandingPage({
                   </span>
                   <span>Valor: {formatCurrency(lookupResult.priceCents)}</span>
                 </div>
+
+                {lookupResult.status === 'pending_payment' && (
+                  <form
+                    onSubmit={handleAttachReceipt}
+                    className="mt-5 pt-5 border-t border-[var(--clinic-border)] space-y-4"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-[var(--clinic-ink)] mb-1">
+                        Completa tu pago para confirmar la cita
+                      </p>
+                      <p className="text-xs text-[var(--clinic-muted)] leading-relaxed">
+                        {settings.paymentInstructions}
+                        {settings.unpaidHoldHours > 0 && lookupResult.createdAt && (
+                          <>
+                            {' '}Plazo para enviar el comprobante:{' '}
+                            <strong className="text-[var(--clinic-ink)]">
+                              {new Date(
+                                new Date(lookupResult.createdAt).getTime() +
+                                  settings.unpaidHoldHours * 3600000
+                              ).toLocaleString('es-BO', {
+                                timeZone: 'America/La_Paz',
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
+                              })}
+                            </strong>
+                            .
+                          </>
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-start gap-4">
+                      <SafeImage
+                        src={settings.paymentQrImage}
+                        alt="Código QR para transferencia bancaria"
+                        fallbackTitle="QR bancario"
+                        className="w-32 h-32 object-contain bg-white rounded border border-[var(--clinic-border)]"
+                      />
+                      <div className="text-xs space-y-1 text-[var(--clinic-muted)]">
+                        <p>Banco: <span className="font-medium text-[var(--clinic-ink)]">{settings.paymentBankName}</span></p>
+                        <p>Titular: <span className="font-medium text-[var(--clinic-ink)]">{settings.paymentAccountHolder}</span></p>
+                        <p>Cuenta: <span className="font-mono-tabular font-medium text-[var(--clinic-ink)]">{settings.paymentAccountNumber}</span></p>
+                        <p>Monto: <span className="font-mono-tabular font-medium text-[var(--clinic-ink)]">{formatCurrency(lookupResult.priceCents)}</span></p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[var(--clinic-border)] bg-white text-xs font-medium cursor-pointer hover:bg-[var(--clinic-surface)]">
+                        <span>{rcImage ? 'Cambiar imagen del comprobante' : 'Adjuntar imagen del comprobante'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleReceiptFile}
+                          className="sr-only"
+                        />
+                      </label>
+                      {rcFileName && (
+                        <span className="text-xs text-[var(--clinic-muted)]">{rcFileName}</span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input
+                        type="text"
+                        value={rcRef}
+                        onChange={(e) => setRcRef(e.target.value)}
+                        placeholder="N.º de transacción"
+                        className="w-full rounded-lg border border-[var(--clinic-border)] px-3.5 py-2.5 text-sm bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={rcPayer}
+                        onChange={(e) => setRcPayer(e.target.value)}
+                        placeholder="Nombre del titular que pagó"
+                        className="w-full rounded-lg border border-[var(--clinic-border)] px-3.5 py-2.5 text-sm bg-white"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={rcBank}
+                      onChange={(e) => setRcBank(e.target.value)}
+                      placeholder="Banco emisor (opcional)"
+                      className="w-full rounded-lg border border-[var(--clinic-border)] px-3.5 py-2.5 text-sm bg-white"
+                    />
+                    {rcError && (
+                      <p role="alert" className="text-xs text-red-700">
+                        {rcError}
+                      </p>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={rcSending}
+                      className="px-5 py-2.5 rounded-lg text-sm font-medium text-white disabled:opacity-60"
+                      style={{ backgroundColor: 'var(--clinic-primary)' }}
+                    >
+                      {rcSending ? 'Enviando comprobante...' : 'Enviar comprobante'}
+                    </button>
+                  </form>
+                )}
+                {lookupResult.status === 'pending_validation' && (
+                  <p className="mt-4 text-xs text-[var(--clinic-muted)]">
+                    Recibimos tu comprobante. Te avisaremos cuando el pago sea validado.
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -555,8 +728,11 @@ export function LandingPage({
       <footer className="border-t border-[var(--clinic-border)] bg-[var(--clinic-surface)] py-12">
         <div className="max-w-6xl mx-auto px-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
           <div>
-            <p className="font-display text-lg font-semibold text-[var(--clinic-ink)] mb-2">
-              {settings.clinicName}
+            <p className="inline-flex items-center gap-2.5 font-display text-lg font-semibold text-[var(--clinic-ink)] mb-2">
+              {settings.logoUrl && (
+                <img src={settings.logoUrl} alt="" className="h-8 w-auto max-w-[110px] object-contain" />
+              )}
+              <span>{settings.clinicName}</span>
             </p>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[var(--clinic-muted)]">
               <span className="inline-flex items-center gap-1.5">

@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: ${SQL_ADMIN_USER:-clinic_admin}
       POSTGRES_PASSWORD: ${SQL_ADMIN_PASSWORD:-changeme_strong_password}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -27,6 +27,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       SQL_HOST: postgres
       SQL_DB_NAME: ${SQL_DB_NAME:-clinic_reservas}
       SQL_USER: ${SQL_USER:-clinic_admin}
@@ -34,6 +35,12 @@ services:
       SQL_ADMIN_USER: ${SQL_ADMIN_USER:-clinic_admin}
       SQL_ADMIN_PASSWORD: ${SQL_ADMIN_PASSWORD:-changeme_strong_password}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      CLINIC_TIMEZONE: ${CLINIC_TIMEZONE:-America/La_Paz}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
 
 volumes:
   postgres_data:

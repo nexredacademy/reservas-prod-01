@@ -23,7 +23,7 @@ function buildDefaultQrSvgDataUri(): string {
     <rect x="20" y="88" width="24" height="12" fill="#1A1F1C"/>
     <rect x="56" y="88" width="12" height="24" fill="#1A1F1C"/>
     <rect x="84" y="84" width="52" height="52" rx="6" fill="#FAF9F6" stroke="#B4693E" stroke-width="3"/>
-    <text x="110" y="114" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="bold" fill="#1F5E5B">QR</text>
+    <text x="110" y="114" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="bold" fill="#1F5E5B">EJEMPLO</text>
     <rect x="148" y="88" width="16" height="16" fill="#1A1F1C"/>
     <rect x="176" y="88" width="24" height="12" fill="#1A1F1C"/>
     <rect x="152" y="116" width="20" height="16" fill="#1A1F1C"/>
@@ -82,19 +82,19 @@ async function runSeed(): Promise<void> {
     tagline: 'Medicina preventiva y atención especializada en un entorno sereno',
     description:
       'Somos un consultorio médico integral dedicado al cuidado cercano, el diagnóstico oportuno y el seguimiento personalizado. Nuestros especialistas atienden en horarios amplios y espacios diseñados para brindarte calma y confianza en cada consulta.',
-    address: 'Av. Prado Norte 420, Piso 3, Distrito Médico',
-    phone: '+52 55 4120 8900',
-    contactEmail: 'citas@clinicaserena.med',
+    address: 'Dirección por configurar',
+    phone: '+591 7XXX XXXX',
+    contactEmail: 'contacto@ejemplo.com',
     primaryColor: '#1F5E5B',
     accentColor: '#B4693E',
     surfaceColor: '#FAF9F6',
     heroImageUrl: '/src/assets/images/hero_clinic_editorial_1795830428809.jpg',
     paymentQrImage: buildDefaultQrSvgDataUri(),
-    paymentBankName: 'Banco Mercantil Nacional',
-    paymentAccountHolder: 'Clínica Serena Salud S.A.',
-    paymentAccountNumber: '0194-8820-4410-7732',
+    paymentBankName: 'Banco por configurar',
+    paymentAccountHolder: 'Titular por configurar',
+    paymentAccountNumber: 'Cuenta por configurar',
     paymentInstructions:
-      'Escanea el código QR desde tu aplicación bancaria o realiza una transferencia con los datos indicados. Al completar el pago, adjunta la imagen del comprobante y el número de referencia para validar tu cita.',
+      'Escanea el código QR con la aplicación de tu banco (QR Simple) o transfiere a la cuenta indicada. Al completar el pago, adjunta la captura del comprobante y el número de transacción para validar tu cita.',
   });
 
   const existingSpecs = await db.select({ id: specialties.id }).from(specialties).limit(1);
@@ -109,8 +109,8 @@ async function runSeed(): Promise<void> {
           description:
             'Evaluación clínica integral, control de enfermedades crónicas, chequeos preventivos y orientación diagnóstica.',
           durationMinutes: 30,
-          priceCents: 4500,
-          currency: 'USD',
+          priceCents: 15000,
+          currency: 'BOB',
           scheduleJson: weekdaySchedule,
           isActive: true,
           sortOrder: 1,
@@ -120,8 +120,8 @@ async function runSeed(): Promise<void> {
           description:
             'Valoración cardiovascular completa, control de hipertensión, lectura electrocardiográfica y plan de riesgo vascular.',
           durationMinutes: 45,
-          priceCents: 7500,
-          currency: 'USD',
+          priceCents: 25000,
+          currency: 'BOB',
           scheduleJson: specialistSchedule,
           isActive: true,
           sortOrder: 2,
@@ -131,8 +131,8 @@ async function runSeed(): Promise<void> {
           description:
             'Diagnóstico y tratamiento de afecciones de la piel, cabello y uñas con dermatoscopia digital de precisión.',
           durationMinutes: 30,
-          priceCents: 6500,
-          currency: 'USD',
+          priceCents: 20000,
+          currency: 'BOB',
           scheduleJson: weekdaySchedule,
           isActive: true,
           sortOrder: 3,
@@ -142,8 +142,8 @@ async function runSeed(): Promise<void> {
           description:
             'Planes nutricionales clínicos personalizados para salud metabólica, digestiva y composición corporal.',
           durationMinutes: 45,
-          priceCents: 5000,
-          currency: 'USD',
+          priceCents: 18000,
+          currency: 'BOB',
           scheduleJson: weekdaySchedule,
           isActive: true,
           sortOrder: 4,
@@ -161,7 +161,7 @@ async function runSeed(): Promise<void> {
         title: 'Directora Médica · Medicina Interna',
         specialtyId: specMap.get('Medicina General e Interna') ?? null,
         specialtyName: 'Medicina General e Interna',
-        credentials: 'CMP 48291 · 12 años de experiencia clínica',
+        credentials: 'Matrícula profesional por completar · 12 años de experiencia clínica',
         bio: 'Especialista en medicina preventiva del adulto, enfoque integrativo y manejo coordinado de patologías metabólicas.',
         photoUrl: '/src/assets/images/doctor_portrait_1_1795830428912.jpg',
         sortOrder: 1,
@@ -172,7 +172,7 @@ async function runSeed(): Promise<void> {
         title: 'Cardiólogo Clínico y Preventivo',
         specialtyId: specMap.get('Cardiología Preventiva') ?? null,
         specialtyName: 'Cardiología Preventiva',
-        credentials: 'CMP 39104 · Fellowship en Ecocardiografía',
+        credentials: 'Matrícula profesional por completar · Fellowship en Ecocardiografía',
         bio: 'Dedicado a la detección temprana del riesgo cardiovascular, hipertensión arterial y medicina del deporte.',
         photoUrl: '/src/assets/images/doctor_portrait_2_1795830429054.jpg',
         sortOrder: 2,
@@ -183,7 +183,7 @@ async function runSeed(): Promise<void> {
         title: 'Dermatóloga Clínica',
         specialtyId: specMap.get('Dermatología Clínica') ?? null,
         specialtyName: 'Dermatología Clínica',
-        credentials: 'CMP 51029 · Dermatoscopia Avanzada',
+        credentials: 'Matrícula profesional por completar · Dermatoscopia Avanzada',
         bio: 'Atención cercana para salud cutánea, dermatología clínica del adulto y prevención oncológica de piel.',
         photoUrl: '/src/assets/images/clinic_gallery_consultation_1795830429917.jpg',
         sortOrder: 3,

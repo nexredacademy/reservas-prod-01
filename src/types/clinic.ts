@@ -18,6 +18,8 @@ export interface ClinicSettings {
   accentColor: string;
   surfaceColor: string;
   heroImageUrl: string;
+  logoUrl: string;
+  unpaidHoldHours: number;
   paymentQrImage: string;
   paymentBankName: string;
   paymentAccountHolder: string;
@@ -58,7 +60,7 @@ export interface GalleryItem {
   sortOrder: number;
 }
 
-export type AppointmentStatus = 'pending_validation' | 'confirmed' | 'cancelled';
+export type AppointmentStatus = 'pending_payment' | 'pending_validation' | 'confirmed' | 'cancelled';
 
 export interface Appointment {
   id: number;

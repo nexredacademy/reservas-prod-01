@@ -1,0 +1,1 @@
+ALTER TABLE "clinic_settings" ADD COLUMN "unpaid_hold_hours" integer DEFAULT 24 NOT NULL;

@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { and, asc, desc, eq, ne } from 'drizzle-orm';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import { and, asc, desc, eq, lt, ne, sql } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
   appointments,
@@ -16,9 +18,11 @@ import {
 import { ensureInitialSeed } from './src/db/seed.ts';
 import { AuthRequest, requireAdmin } from './src/middleware/auth.ts';
 import { generateTimeSlotsForDate, validateScheduleJson } from './src/lib/schedule.ts';
-import { sendClinicNotificationEmail } from './src/lib/gmail.ts';
+import { isMailConfigured, sendBookingReceivedEmail, sendClinicNotificationEmail } from './src/lib/mail.ts';
+import { clinicNow } from './src/lib/time.ts';
 import {
   isValidDateString,
+  isValidBoPhone,
   isValidEmail,
   isValidHexColor,
   isValidImageInput,
@@ -30,11 +34,67 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+// Detrás de un proxy/túnel (Cloudflare, nginx) hay que confiar en él para ver la IP real.
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+    // Necesario para que el popup de inicio de sesión con Google funcione.
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+  })
+);
 app.use(express.json({ limit: '6mb' }));
 
-function formatPrice(cents: number, currency = 'USD'): string {
-  const amount = (cents / 100).toFixed(2);
-  return `$${amount} ${currency}`;
+const limiterMessage = { error: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' };
+const bookingLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: limiterMessage,
+});
+const lookupLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: limiterMessage,
+});
+
+app.get('/api/health', async (_req, res) => {
+  try {
+    await db.execute(sql`select 1`);
+    res.json({ ok: true });
+  } catch {
+    res.status(503).json({ ok: false });
+  }
+});
+
+function formatPrice(cents: number, currency = 'BOB'): string {
+  return new Intl.NumberFormat('es-BO', { style: 'currency', currency }).format(cents / 100);
+}
+
+// Cancela las reservas sin pago cuyo plazo (configurable en el panel) ya venció.
+async function expireUnpaidAppointments(): Promise<void> {
+  try {
+    const rows = await db
+      .select({ hours: clinicSettings.unpaidHoldHours })
+      .from(clinicSettings)
+      .limit(1);
+    const hours = rows[0]?.hours ?? 0;
+    if (hours <= 0) return;
+    const cutoff = new Date(Date.now() - hours * 60 * 60 * 1000);
+    await db
+      .update(appointments)
+      .set({
+        status: 'cancelled',
+        adminNotes: 'Cancelada automáticamente: no se recibió el comprobante de pago dentro del plazo.',
+      })
+      .where(and(eq(appointments.status, 'pending_payment'), lt(appointments.createdAt, cutoff)));
+  } catch (error) {
+    console.error('Error al expirar reservas sin pago:', error);
+  }
 }
 
 function generateBookingCode(): string {
@@ -82,6 +142,7 @@ app.get('/api/public/landing', async (_req, res) => {
 app.get('/api/public/availability', async (req, res) => {
   try {
     await ensureInitialSeed();
+    await expireUnpaidAppointments();
     const specialtyId = Number(req.query.specialtyId);
     const date = req.query.date;
 
@@ -122,11 +183,7 @@ app.get('/api/public/availability', async (req, res) => {
 
     const occupiedSet = new Set(bookedRows.map((row) => row.appointmentTime));
 
-    const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
-    const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(
-      now.getMinutes()
-    ).padStart(2, '0')}`;
+    const { date: todayStr, time: currentHHMM } = clinicNow();
 
     const slots = allSlots.map((time) => {
       const isPastToday = date === todayStr && time <= currentHHMM;
@@ -150,9 +207,10 @@ app.get('/api/public/availability', async (req, res) => {
   }
 });
 
-app.post('/api/public/appointments', async (req, res) => {
+app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
   try {
     await ensureInitialSeed();
+    await expireUnpaidAppointments();
     const body = req.body || {};
 
     const specialtyId = Number(body.specialtyId);
@@ -182,23 +240,29 @@ app.post('/api/public/appointments', async (req, res) => {
     if (!isValidEmail(patientEmail)) {
       return res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
     }
-    if (patientPhone.length < 6) {
-      return res.status(400).json({ error: 'Ingresa un teléfono de contacto válido.' });
-    }
-    if (!isValidImageInput(receiptImage, false)) {
+    if (!isValidBoPhone(patientPhone)) {
       return res.status(400).json({
-        error: 'Adjunta la imagen del comprobante de transferencia (PNG, JPG o WEBP, máx. 2 MB).',
+        error: 'Ingresa un teléfono boliviano válido (8 dígitos, por ejemplo 71234567).',
       });
     }
-    if (receiptReference.length < 2 || receiptPayerName.length < 2) {
-      return res.status(400).json({
-        error: 'Ingresa el número de referencia y el nombre del titular del comprobante.',
-      });
+    // El pago es opcional al reservar: sin comprobante la cita queda "pendiente de pago".
+    const hasReceipt = typeof receiptImage === 'string' && receiptImage.trim() !== '';
+    if (hasReceipt) {
+      if (!isValidImageInput(receiptImage, false)) {
+        return res.status(400).json({
+          error: 'La imagen del comprobante no es válida (PNG, JPG o WEBP, máx. 2 MB).',
+        });
+      }
+      if (receiptReference.length < 2 || receiptPayerName.length < 2) {
+        return res.status(400).json({
+          error: 'Ingresa el número de referencia y el nombre del titular del comprobante.',
+        });
+      }
     }
 
-    const todayStr = new Date().toISOString().slice(0, 10);
-    if (appointmentDate < todayStr) {
-      return res.status(400).json({ error: 'No es posible reservar fechas pasadas.' });
+    const { date: todayStr, time: nowTime } = clinicNow();
+    if (appointmentDate < todayStr || (appointmentDate === todayStr && appointmentTime <= nowTime)) {
+      return res.status(400).json({ error: 'No es posible reservar fechas u horarios pasados.' });
     }
 
     const created = await db.transaction(async (tx) => {
@@ -255,8 +319,8 @@ app.post('/api/public/appointments', async (req, res) => {
           patientEmail,
           patientPhone,
           notes,
-          status: 'pending_validation',
-          receiptImage,
+          status: hasReceipt ? 'pending_validation' : 'pending_payment',
+          receiptImage: hasReceipt ? receiptImage.trim() : '',
           receiptReference,
           receiptPayerName,
           receiptBank,
@@ -281,6 +345,36 @@ app.post('/api/public/appointments', async (req, res) => {
       return inserted[0];
     });
 
+    // Correo automático con el código y el recordatorio de pago (no bloquea la respuesta).
+    if (isMailConfigured()) {
+      void (async () => {
+        try {
+          const st = (await db.select().from(clinicSettings).limit(1))[0];
+          await sendBookingReceivedEmail({
+            clinicName: st?.clinicName || 'Centro Médico',
+            clinicAddress: st?.address || '',
+            clinicPhone: st?.phone || '',
+            primaryColor: st?.primaryColor || '#1F5E5B',
+            patientName: created.patientName,
+            patientEmail: created.patientEmail,
+            bookingCode: created.bookingCode,
+            specialtyName: created.specialtyName,
+            appointmentDate: created.appointmentDate,
+            appointmentTime: created.appointmentTime,
+            durationMinutes: created.durationMinutes,
+            priceFormatted: formatPrice(created.priceCents),
+            hasReceipt,
+            holdHours: st?.unpaidHoldHours ?? 0,
+            paymentBankName: st?.paymentBankName || '',
+            paymentAccountHolder: st?.paymentAccountHolder || '',
+            paymentAccountNumber: st?.paymentAccountNumber || '',
+          });
+        } catch (err) {
+          console.error('No se pudo enviar el correo de reserva:', err);
+        }
+      })();
+    }
+
     res.status(201).json({ appointment: created });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : '';
@@ -300,7 +394,7 @@ app.post('/api/public/appointments', async (req, res) => {
   }
 });
 
-app.get('/api/public/appointments/:bookingCode', async (req, res) => {
+app.get('/api/public/appointments/:bookingCode', lookupLimiter, async (req, res) => {
   try {
     await ensureInitialSeed();
     const bookingCode = sanitizeText(req.params.bookingCode, 30).toUpperCase();
@@ -346,6 +440,71 @@ app.get('/api/public/appointments/:bookingCode', async (req, res) => {
   } catch (error) {
     console.error('Error looking up appointment:', error);
     res.status(500).json({ error: 'Error al consultar el estado de la cita.' });
+  }
+});
+
+// El paciente adjunta (o reemplaza) su comprobante después de reservar.
+app.post('/api/public/appointments/:bookingCode/receipt', bookingLimiter, async (req, res) => {
+  try {
+    const bookingCode = sanitizeText(req.params.bookingCode, 30).toUpperCase();
+    const body = req.body || {};
+    const email = sanitizeText(body.email, 180).toLowerCase();
+    const receiptImage = body.receiptImage;
+    const receiptReference = sanitizeText(body.receiptReference, 100);
+    const receiptPayerName = sanitizeText(body.receiptPayerName, 120);
+    const receiptBank = sanitizeText(body.receiptBank, 100);
+
+    if (!bookingCode || !isValidEmail(email)) {
+      return res.status(400).json({ error: 'Ingresa tu código de cita y correo electrónico.' });
+    }
+    if (!isValidImageInput(receiptImage, false)) {
+      return res.status(400).json({
+        error: 'Adjunta la imagen del comprobante (PNG, JPG o WEBP, máx. 2 MB).',
+      });
+    }
+    if (receiptReference.length < 2 || receiptPayerName.length < 2) {
+      return res.status(400).json({
+        error: 'Ingresa el número de referencia y el nombre del titular del comprobante.',
+      });
+    }
+
+    const rows = await db
+      .select({
+        id: appointments.id,
+        patientEmail: appointments.patientEmail,
+        status: appointments.status,
+      })
+      .from(appointments)
+      .where(eq(appointments.bookingCode, bookingCode))
+      .limit(1);
+
+    if (rows.length === 0 || rows[0].patientEmail.toLowerCase() !== email) {
+      return res.status(404).json({ error: 'No encontramos una cita con ese código y correo.' });
+    }
+    if (rows[0].status === 'cancelled' || rows[0].status === 'confirmed') {
+      return res.status(409).json({
+        error:
+          rows[0].status === 'confirmed'
+            ? 'Esta cita ya está confirmada.'
+            : 'Esta cita fue cancelada y no admite comprobantes.',
+      });
+    }
+
+    await db
+      .update(appointments)
+      .set({
+        status: 'pending_validation',
+        receiptImage: receiptImage.trim(),
+        receiptReference,
+        receiptPayerName,
+        receiptBank,
+      })
+      .where(eq(appointments.id, rows[0].id));
+
+    res.json({ ok: true, status: 'pending_validation' });
+  } catch (error) {
+    console.error('Error attaching receipt:', error);
+    res.status(500).json({ error: 'No se pudo registrar el comprobante.' });
   }
 });
 
@@ -409,11 +568,16 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
     const accentColor = body.accentColor;
     const surfaceColor = body.surfaceColor;
     const heroImageUrl = body.heroImageUrl;
+    const logoUrl = body.logoUrl;
     const paymentQrImage = body.paymentQrImage;
     const paymentBankName = sanitizeText(body.paymentBankName, 120);
     const paymentAccountHolder = sanitizeText(body.paymentAccountHolder, 120);
     const paymentAccountNumber = sanitizeText(body.paymentAccountNumber, 120);
     const paymentInstructions = sanitizeText(body.paymentInstructions, 800);
+    const holdRaw = Number(body.unpaidHoldHours);
+    const unpaidHoldHours = Number.isFinite(holdRaw)
+      ? Math.max(0, Math.min(720, Math.round(holdRaw)))
+      : 24;
 
     if (clinicName.length < 2 || description.length < 10) {
       return res.status(400).json({ error: 'El nombre y descripción del centro son obligatorios.' });
@@ -432,11 +596,25 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
     const existing = await db.select().from(clinicSettings).limit(1);
     const currentQr = existing[0]?.paymentQrImage || '';
     const currentHero = existing[0]?.heroImageUrl || '';
+    const currentLogo = existing[0]?.logoUrl || '';
 
     const finalHero =
       typeof heroImageUrl === 'string' && isValidImageInput(heroImageUrl, false)
         ? heroImageUrl.trim()
         : currentHero;
+
+    // Logo: texto vacío = quitar logo; imagen válida = reemplazar; si no se envía, se conserva.
+    let finalLogo = currentLogo;
+    if (typeof logoUrl === 'string') {
+      const trimmedLogo = logoUrl.trim();
+      if (trimmedLogo === '') {
+        finalLogo = '';
+      } else if (isValidImageInput(trimmedLogo, false)) {
+        finalLogo = trimmedLogo;
+      } else {
+        return res.status(400).json({ error: 'El logo debe ser una imagen PNG, JPG o WEBP válida.' });
+      }
+    }
 
     let finalQr = currentQr;
     if (typeof paymentQrImage === 'string' && paymentQrImage.trim() !== '') {
@@ -467,11 +645,13 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
           accentColor,
           surfaceColor,
           heroImageUrl: finalHero,
+        logoUrl: finalLogo,
           paymentQrImage: finalQr,
           paymentBankName,
           paymentAccountHolder,
           paymentAccountNumber,
           paymentInstructions,
+          unpaidHoldHours,
         })
         .returning();
       return res.json({ settings: inserted[0] });
@@ -490,11 +670,13 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
         accentColor,
         surfaceColor,
         heroImageUrl: finalHero,
+        logoUrl: finalLogo,
         paymentQrImage: finalQr,
         paymentBankName,
         paymentAccountHolder,
         paymentAccountNumber,
         paymentInstructions,
+        unpaidHoldHours,
         updatedAt: new Date(),
       })
       .where(eq(clinicSettings.id, existing[0].id))
@@ -515,7 +697,7 @@ app.post('/api/admin/specialties', requireAdmin, async (req: AuthRequest, res) =
     const description = sanitizeText(body.description, 600);
     const durationMinutes = Number(body.durationMinutes) || 30;
     const priceCents = Math.max(0, Math.round(Number(body.priceCents) || 0));
-    const currency = sanitizeText(body.currency || 'USD', 10) || 'USD';
+    const currency = sanitizeText(body.currency || 'BOB', 10) || 'BOB';
     const isActive = body.isActive !== false;
     const sortOrder = Number(body.sortOrder) || 0;
     const scheduleJson = validateScheduleJson(body.scheduleJson);
@@ -562,7 +744,7 @@ app.put('/api/admin/specialties/:id', requireAdmin, async (req: AuthRequest, res
     const description = sanitizeText(body.description, 600);
     const durationMinutes = Number(body.durationMinutes) || 30;
     const priceCents = Math.max(0, Math.round(Number(body.priceCents) || 0));
-    const currency = sanitizeText(body.currency || 'USD', 10) || 'USD';
+    const currency = sanitizeText(body.currency || 'BOB', 10) || 'BOB';
     const isActive = body.isActive !== false;
     const sortOrder = Number(body.sortOrder) || 0;
     const scheduleJson = validateScheduleJson(body.scheduleJson);
@@ -802,7 +984,6 @@ app.post('/api/admin/appointments/:id/confirm', requireAdmin, async (req: AuthRe
 
     const adminNotes = sanitizeText(req.body?.adminNotes, 500);
     const sendEmail = req.body?.sendEmail !== false;
-    const gmailAccessToken = req.headers['x-gmail-access-token'];
 
     const apptRows = await db
       .select()
@@ -823,18 +1004,9 @@ app.post('/api/admin/appointments/:id/confirm', requireAdmin, async (req: AuthRe
     let emailSentAt = appt.emailSentAt;
 
     if (sendEmail) {
-      if (typeof gmailAccessToken !== 'string' || !gmailAccessToken.trim()) {
-        return res.status(400).json({
-          error:
-            'Conecta tu sesión de Gmail para enviar el correo automático de confirmación al paciente.',
-          requiresGmailAuth: true,
-        });
-      }
 
       try {
         await sendClinicNotificationEmail({
-          accessToken: gmailAccessToken.trim(),
-          senderEmail: req.dbUser?.email || settings?.contactEmail || 'me',
           clinicName: settings?.clinicName || 'Centro Médico',
           clinicAddress: settings?.address || '',
           clinicPhone: settings?.phone || '',
@@ -894,7 +1066,6 @@ app.post('/api/admin/appointments/:id/cancel', requireAdmin, async (req: AuthReq
 
     const adminNotes = sanitizeText(req.body?.adminNotes, 500);
     const sendEmail = Boolean(req.body?.sendEmail);
-    const gmailAccessToken = req.headers['x-gmail-access-token'];
 
     const apptRows = await db
       .select()
@@ -913,11 +1084,9 @@ app.post('/api/admin/appointments/:id/cancel', requireAdmin, async (req: AuthReq
     let emailSent = false;
     let emailError: string | null = null;
 
-    if (sendEmail && typeof gmailAccessToken === 'string' && gmailAccessToken.trim()) {
+    if (sendEmail) {
       try {
         await sendClinicNotificationEmail({
-          accessToken: gmailAccessToken.trim(),
-          senderEmail: req.dbUser?.email || settings?.contactEmail || 'me',
           clinicName: settings?.clinicName || 'Centro Médico',
           clinicAddress: settings?.address || '',
           clinicPhone: settings?.phone || '',
@@ -932,7 +1101,11 @@ app.post('/api/admin/appointments/:id/cancel', requireAdmin, async (req: AuthReq
           receiptReference: appt.receiptReference,
           primaryColor: settings?.primaryColor || '#1F5E5B',
           type: 'cancelled',
-          cancellationReason: adminNotes,
+          cancellationReason:
+            adminNotes ||
+            (appt.status === 'pending_payment'
+              ? 'No se recibió el pago de la reserva dentro del plazo establecido.'
+              : ''),
         });
         emailSent = true;
       } catch (err: unknown) {
@@ -982,6 +1155,9 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  setInterval(() => void expireUnpaidAppointments(), 5 * 60 * 1000);
+  void expireUnpaidAppointments();
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);

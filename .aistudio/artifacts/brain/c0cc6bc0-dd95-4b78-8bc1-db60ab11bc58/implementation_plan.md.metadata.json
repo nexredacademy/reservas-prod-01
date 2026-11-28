@@ -1,6 +1,0 @@
-{
-  "summary":  "Plan de implementación para el sistema de gestión de reservas de consultorio médico con landing editorial personalizable, calendario interactivo por especialidad, pago por QR con carga de comprobante, panel administrativo con PostgreSQL/Docker y confirmación automática por Gmail OAuth.",
-  "updatedAt":  "2026-11-28T01:31:38.001680321Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}

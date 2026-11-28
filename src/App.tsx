@@ -27,6 +27,20 @@ export default function App() {
     if (settings.clinicName) {
       document.title = `${settings.clinicName} — Reservas Médicas`;
     }
+    // Favicon: el logo de la clínica si existe; si no, un icono con la inicial y el color primario.
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    if (settings.logoUrl) {
+      link.href = settings.logoUrl;
+    } else {
+      const initial = (settings.clinicName || 'C').trim().charAt(0).toUpperCase().replace(/[<>&"']/g, 'C');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${settings.primaryColor || '#1F5E5B'}"/><text x="32" y="43" text-anchor="middle" font-family="sans-serif" font-size="34" font-weight="700" fill="#fff">${initial}</text></svg>`;
+      link.href = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
+    }
   }, []);
 
   const loadLanding = useCallback(async () => {

@@ -1,11 +1,8 @@
 {
-  "projectId": "gen-lang-client-0471735423",
-  "appId": "1:769300762927:web:2c208e6db6f80ea480d1da",
-  "apiKey": "AIzaSyCKDbLAX3UtqVL3pCNDoDpPs0uooqgaiwk",
-  "authDomain": "gen-lang-client-0471735423.firebaseapp.com",
-  "storageBucket": "gen-lang-client-0471735423.firebasestorage.app",
-  "messagingSenderId": "769300762927",
-  "measurementId": "",
-  "oAuthClientId": "769300762927-qeq4jgltul9itdk3q97joama6bu34nrr.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "apiKey": "AIzaSyDn2N5Na--vH0Bdq0Gbk9sfyxV9Chq4PZw",
+  "authDomain": "clinica-reservas-f56da.firebaseapp.com",
+  "projectId": "clinica-reservas-f56da",
+  "storageBucket": "clinica-reservas-f56da.firebasestorage.app",
+  "messagingSenderId": "475871474659",
+  "appId": "1:475871474659:web:7ed2d5bf16680f6edea6d6"
 }

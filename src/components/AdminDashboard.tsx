@@ -30,11 +30,11 @@ import {
   SpecialtySchedule,
 } from '../types/clinic';
 import {
-  getCachedGmailAccessToken,
-  signInWithGoogleAndGmail,
+  signInWithGoogle,
   signOutAdmin,
   subscribeToAuth,
 } from '../lib/firebase';
+import { buildWhatsappLink } from '../lib/whatsapp';
 import { compressImageFileToDataUrl, DAY_LABELS, formatCurrency } from '../lib/imageUpload';
 import { SafeImage } from './SafeImage';
 
@@ -83,6 +83,10 @@ const PALETTE_PRESETS = [
 ];
 
 const STATUS_BADGE: Record<AppointmentStatus, { label: string; classes: string }> = {
+  pending_payment: {
+    label: 'Pendiente de pago',
+    classes: 'bg-sky-50 text-sky-800 border-sky-200',
+  },
   pending_validation: {
     label: 'Pendiente de validación',
     classes: 'text-amber-800 bg-amber-50 border-amber-200',
@@ -101,7 +105,6 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
-  const [gmailToken, setGmailToken] = useState<string | null>(getCachedGmailAccessToken());
   const [authError, setAuthError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -177,20 +180,14 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
       if (options.body && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
-      if (gmailToken) {
-        headers.set('x-gmail-access-token', gmailToken);
-      }
       const res = await fetch(url, { ...options, headers });
       const data = await res.json();
       if (!res.ok) {
-        const err = new Error(data.error || 'Error en la operación.');
-        (err as Error & { requiresGmailAuth?: boolean }).requiresGmailAuth =
-          data.requiresGmailAuth;
-        throw err;
+        throw new Error(data.error || 'Error en la operación.');
       }
       return data;
     },
-    [firebaseUser, gmailToken]
+    [firebaseUser]
   );
 
   const loadOverview = useCallback(async () => {
@@ -217,7 +214,6 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
   useEffect(() => {
     const unsub = subscribeToAuth((user) => {
       setFirebaseUser(user);
-      setGmailToken(getCachedGmailAccessToken());
       setAuthReady(true);
     });
     return () => unsub();
@@ -235,9 +231,8 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
     setLoggingIn(true);
     setAuthError('');
     try {
-      const res = await signInWithGoogleAndGmail();
-      setGmailToken(res.gmailAccessToken);
-      setFirebaseUser(res.user);
+      const user = await signInWithGoogle();
+      setFirebaseUser(user);
     } catch (err) {
       setAuthError(
         err instanceof Error ? err.message : 'No se pudo completar el inicio de sesión con Google.'
@@ -247,26 +242,9 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
     }
   };
 
-  const handleReconnectGmail = async () => {
-    try {
-      const res = await signInWithGoogleAndGmail();
-      setGmailToken(res.gmailAccessToken);
-      setBannerMessage({
-        type: 'ok',
-        text: 'Cuenta de Gmail conectada correctamente para el envío automático de confirmaciones.',
-      });
-    } catch (err) {
-      setBannerMessage({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'No se pudo conectar Gmail.',
-      });
-    }
-  };
-
   const handleLogout = async () => {
     await signOutAdmin();
     setAdminUser(null);
-    setGmailToken(null);
   };
 
   const filteredAppointments = useMemo(() => {
@@ -399,7 +377,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
         description: specForm.description,
         durationMinutes: Number(specForm.durationMinutes),
         priceCents,
-        currency: 'USD',
+        currency: 'BOB',
         isActive: specForm.isActive,
         scheduleJson: specForm.scheduleJson,
       };
@@ -635,6 +613,20 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
     }
   };
 
+  const handleLogoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !settingsForm) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 600, 0.9);
+      setSettingsForm({ ...settingsForm, logoUrl: dataUrl });
+    } catch (err) {
+      setBannerMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Error al procesar el logo.',
+      });
+    }
+  };
+
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
     if (!settingsForm) return;
@@ -688,7 +680,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
             Panel de Control Administrativo
           </h1>
           <p className="text-sm text-[var(--clinic-muted)] leading-relaxed mb-6">
-            Inicia sesión con tu cuenta de Google autorizada para gestionar horarios, doctores, galería, paleta corporativa y validar pagos con envío automático desde Gmail.
+            Inicia sesión con tu cuenta de Google autorizada para gestionar horarios, doctores, galería, paleta corporativa y validar pagos y enviar confirmaciones por correo.
           </p>
 
           {authError && (
@@ -735,7 +727,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                 />
               </svg>
               <span>
-                {loggingIn ? 'Conectando...' : 'Sign in with Google (conectar Gmail)'}
+                {loggingIn ? 'Conectando...' : 'Iniciar sesión con Google'}
               </span>
             </button>
           )}
@@ -854,21 +846,6 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
           </div>
 
           <div className="flex items-center gap-3">
-            {gmailToken ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-md">
-                <Mail className="w-3.5 h-3.5" />
-                <span>Gmail listo para envíos</span>
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={handleReconnectGmail}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 hover:bg-amber-100 px-3 py-1.5 rounded-md whitespace-nowrap shrink-0"
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span>Conectar Gmail para confirmaciones</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={onBackToLanding}
@@ -937,6 +914,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                   {(
                     [
                       { key: 'all', label: 'Todas' },
+                      { key: 'pending_payment', label: 'Sin pago' },
                       { key: 'pending_validation', label: 'Pendientes' },
                       { key: 'confirmed', label: 'Confirmadas' },
                       { key: 'cancelled', label: 'Canceladas' },
@@ -1162,7 +1140,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium mb-1">Tarifa (USD)</label>
+                    <label className="block text-xs font-medium mb-1">Tarifa (Bs)</label>
                     <input
                       type="number"
                       step="0.01"
@@ -1649,6 +1627,70 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     />
                   </label>
                 </div>
+
+                <div className="pt-3 border-t border-[var(--clinic-border)] flex flex-wrap items-center gap-4">
+                  <div className="w-32 h-20 flex items-center justify-center rounded border border-[var(--clinic-border)] bg-white p-2">
+                    {settingsForm.logoUrl ? (
+                      <img
+                        src={settingsForm.logoUrl}
+                        alt="Logo actual"
+                        className="max-w-full max-h-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-xs text-[var(--clinic-muted)] text-center">Sin logo</span>
+                    )}
+                  </div>
+                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[var(--clinic-border)] text-xs font-medium cursor-pointer hover:bg-[var(--clinic-surface)]">
+                    <Upload className="w-4 h-4" />
+                    <span>{settingsForm.logoUrl ? 'Cambiar logo' : 'Subir logo (PNG con fondo transparente)'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleLogoUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  {settingsForm.logoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setSettingsForm({ ...settingsForm, logoUrl: '' })}
+                      className="text-xs font-medium text-red-700 hover:underline"
+                    >
+                      Quitar logo
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Reservas sin pago */}
+              <div className="bg-white border border-[var(--clinic-border)] rounded-lg p-6 space-y-3">
+                <div>
+                  <h2 className="font-display text-lg font-semibold">Reservas sin pago</h2>
+                  <p className="text-xs text-[var(--clinic-muted)] leading-relaxed">
+                    El paciente puede reservar sin pagar y enviar su comprobante después. Si no lo hace
+                    dentro de este plazo, la reserva se cancela sola y el horario vuelve a quedar libre.
+                    Usa 0 para no cancelar automáticamente (solo tú podrás cancelarlas desde Citas).
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="number"
+                    min={0}
+                    max={720}
+                    step={1}
+                    value={settingsForm.unpaidHoldHours ?? 24}
+                    onChange={(e) =>
+                      setSettingsForm({
+                        ...settingsForm,
+                        unpaidHoldHours: Math.max(0, Math.min(720, Math.round(Number(e.target.value) || 0))),
+                      })
+                    }
+                    className="w-28 rounded-lg border border-[var(--clinic-border)] px-3 py-2 text-sm font-mono-tabular"
+                  />
+                  <span className="text-sm text-[var(--clinic-muted)]">
+                    horas {settingsForm.unpaidHoldHours === 0 ? '(sin cancelación automática)' : ''}
+                  </span>
+                </div>
               </div>
 
               {/* Paleta Corporativa */}
@@ -1897,11 +1939,17 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                 <p className="text-xs text-[var(--clinic-muted)] mb-2 self-start font-medium">
                   Comprobante subido por el paciente
                 </p>
-                <SafeImage
-                  src={selectedAppointment.receiptImage}
-                  alt={`Comprobante ${selectedAppointment.receiptReference}`}
-                  className="w-full max-h-80 object-contain rounded bg-white border border-[var(--clinic-border)]"
-                />
+                {selectedAppointment.receiptImage ? (
+                  <SafeImage
+                    src={selectedAppointment.receiptImage}
+                    alt={`Comprobante ${selectedAppointment.receiptReference}`}
+                    className="w-full max-h-80 object-contain rounded bg-white border border-[var(--clinic-border)]"
+                  />
+                ) : (
+                  <div className="w-full rounded border border-dashed border-[var(--clinic-border)] bg-white p-6 text-center text-xs text-[var(--clinic-muted)]">
+                    El paciente aún no envió su comprobante de pago.
+                  </div>
+                )}
                 <div className="w-full mt-3 text-xs space-y-1">
                   <div className="flex justify-between">
                     <span className="text-[var(--clinic-muted)]">Referencia</span>
@@ -1987,11 +2035,11 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     </p>
                     <p className="text-xs text-amber-900 leading-relaxed">
                       {pendingConfirmationAction.mode === 'confirm_email' &&
-                        `Se aprobará el pago de ${selectedAppointment.patientName}, la cita ${selectedAppointment.bookingCode} quedará Confirmada y se enviará un correo automático desde tu cuenta de Gmail (${adminUser.email}) a ${selectedAppointment.patientEmail}.`}
+                        `Se aprobará el pago de ${selectedAppointment.patientName}, la cita ${selectedAppointment.bookingCode} quedará Confirmada y se enviará un correo automático de confirmación a ${selectedAppointment.patientEmail}.`}
                       {pendingConfirmationAction.mode === 'confirm_only' &&
                         `Se validará el pago y la cita ${selectedAppointment.bookingCode} pasará a estado Confirmada sin enviar correo electrónico.`}
                       {pendingConfirmationAction.mode === 'cancel_email' &&
-                        `Se cancelará la cita ${selectedAppointment.bookingCode}, el horario quedará libre y se enviará una notificación desde tu Gmail a ${selectedAppointment.patientEmail}.`}
+                        `Se cancelará la cita ${selectedAppointment.bookingCode}, el horario quedará libre y se enviará una notificación a ${selectedAppointment.patientEmail}.`}
                       {pendingConfirmationAction.mode === 'cancel_only' &&
                         `Se cancelará la cita ${selectedAppointment.bookingCode} y el horario volverá a quedar disponible en el calendario.`}
                     </p>
@@ -2023,39 +2071,22 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                   <div className="space-y-2 pt-2 border-t border-[var(--clinic-border)]">
                     {selectedAppointment.status !== 'confirmed' && (
                       <>
-                        {gmailToken ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPendingConfirmationAction({ mode: 'confirm_email' })
-                            }
-                            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-white"
-                            style={{ backgroundColor: 'var(--clinic-primary)' }}
-                          >
-                            <CheckCircle2 className="w-4 h-4" />
-                            <span>Validar pago y enviar correo por Gmail</span>
-                          </button>
-                        ) : (
-                          <div className="space-y-2">
-                            <button
-                              type="button"
-                              onClick={handleReconnectGmail}
-                              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300"
-                            >
-                              <Mail className="w-4 h-4" />
-                              <span>Conectar Gmail para confirmar y enviar correo</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPendingConfirmationAction({ mode: 'confirm_only' })
-                              }
-                              className="w-full px-4 py-2 rounded-lg border border-[var(--clinic-border)] text-xs font-medium text-[var(--clinic-ink)] hover:bg-[var(--clinic-surface)]"
-                            >
-                              Confirmar cita sin enviar correo
-                            </button>
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setPendingConfirmationAction({ mode: 'confirm_email' })}
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-white"
+                          style={{ backgroundColor: 'var(--clinic-primary)' }}
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>Validar pago y enviar correo</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingConfirmationAction({ mode: 'confirm_only' })}
+                          className="w-full px-4 py-2 rounded-lg border border-[var(--clinic-border)] text-xs font-medium text-[var(--clinic-ink)] hover:bg-[var(--clinic-surface)]"
+                        >
+                          Confirmar cita sin enviar correo
+                        </button>
                       </>
                     )}
 
@@ -2063,20 +2094,28 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                       !selectedAppointment.emailNotificationSent && (
                         <button
                           type="button"
-                          onClick={() => {
-                            if (!gmailToken) {
-                              handleReconnectGmail();
-                            } else {
-                              setPendingConfirmationAction({ mode: 'confirm_email' });
-                            }
-                          }}
+                          onClick={() => setPendingConfirmationAction({ mode: 'confirm_email' })}
                           className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-medium text-white"
                           style={{ backgroundColor: 'var(--clinic-primary)' }}
                         >
                           <Mail className="w-4 h-4" />
-                          <span>Enviar correo de confirmación por Gmail</span>
+                          <span>Enviar correo de confirmación</span>
                         </button>
                       )}
+
+                    {(() => {
+                      const waLink = buildWhatsappLink(selectedAppointment, settings?.clinicName || '');
+                      return waLink ? (
+                        <a
+                          href={waLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
+                        >
+                          Avisar por WhatsApp
+                        </a>
+                      ) : null;
+                    })()}
 
                     {selectedAppointment.status !== 'cancelled' && (
                       <div className="flex gap-2">
@@ -2084,13 +2123,13 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                           type="button"
                           onClick={() =>
                             setPendingConfirmationAction({
-                              mode: gmailToken ? 'cancel_email' : 'cancel_only',
+                              mode: 'cancel_email',
                             })
                           }
                           className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50"
                         >
                           <XCircle className="w-4 h-4" />
-                          <span>Cancelar cita y liberar turno</span>
+                          <span>{selectedAppointment.status === 'pending_payment' ? 'Cancelar reserva sin pago y liberar turno' : 'Cancelar cita y liberar turno'}</span>
                         </button>
                       </div>
                     )}

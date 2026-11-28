@@ -1,8 +1,7 @@
+import { createTransport, type Transporter } from 'nodemailer';
 import { escapeHtml, stripHeaderNewlines } from './validation.ts';
 
 interface ConfirmationEmailParams {
-  accessToken: string;
-  senderEmail: string;
   clinicName: string;
   clinicAddress: string;
   clinicPhone: string;
@@ -20,17 +19,30 @@ interface ConfirmationEmailParams {
   cancellationReason?: string;
 }
 
-function encodeBase64Url(str: string): string {
-  return Buffer.from(str, 'utf-8')
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
+let transport: Transporter | null = null;
+
+export function isMailConfigured(): boolean {
+  return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
 }
 
-function encodeSubjectUtf8(subject: string): string {
-  const clean = stripHeaderNewlines(subject);
-  return `=?UTF-8?B?${Buffer.from(clean, 'utf-8').toString('base64')}?=`;
+function getTransport(): Transporter {
+  if (!isMailConfigured()) {
+    throw new Error('El envío de correo no está configurado en el servidor (SMTP_USER / SMTP_PASS).');
+  }
+  if (!transport) {
+    const port = Number(process.env.SMTP_PORT || 465);
+    transport = createTransport({
+      host: process.env.SMTP_HOST || 'smtp.gmail.com',
+      port,
+      secure: port === 465,
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    });
+  }
+  return transport;
+}
+
+function fromAddress(): string {
+  return stripHeaderNewlines(process.env.SMTP_FROM || process.env.SMTP_USER || '');
 }
 
 export async function sendClinicNotificationEmail(
@@ -38,7 +50,6 @@ export async function sendClinicNotificationEmail(
 ): Promise<{ messageId: string }> {
   const safeTo = stripHeaderNewlines(params.patientEmail);
   const safeClinicName = stripHeaderNewlines(params.clinicName);
-  const safeFrom = stripHeaderNewlines(params.senderEmail);
 
   const isConfirmed = params.type === 'confirmed';
   const subjectText = isConfirmed
@@ -129,33 +140,87 @@ export async function sendClinicNotificationEmail(
       </div>
     `;
 
-  const rawHeaders = [
-    `From: "${safeClinicName}" <${safeFrom}>`,
-    `To: ${safeTo}`,
-    `Subject: ${encodeSubjectUtf8(subjectText)}`,
-    'MIME-Version: 1.0',
-    'Content-Type: text/html; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    Buffer.from(htmlBody, 'utf-8').toString('base64'),
-  ].join('\r\n');
-
-  const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${params.accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      raw: encodeBase64Url(rawHeaders),
-    }),
+  const info = await getTransport().sendMail({
+    from: { name: safeClinicName, address: fromAddress() },
+    to: safeTo,
+    subject: stripHeaderNewlines(subjectText),
+    html: htmlBody,
   });
 
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Gmail API respondió ${response.status}: ${errText}`);
-  }
+  return { messageId: info.messageId || '' };
+}
 
-  const data = (await response.json()) as { id?: string };
-  return { messageId: data.id || '' };
+
+interface BookingReceivedEmailParams {
+  clinicName: string;
+  clinicAddress: string;
+  clinicPhone: string;
+  primaryColor: string;
+  patientName: string;
+  patientEmail: string;
+  bookingCode: string;
+  specialtyName: string;
+  appointmentDate: string;
+  appointmentTime: string;
+  durationMinutes: number;
+  priceFormatted: string;
+  hasReceipt: boolean;
+  holdHours: number;
+  paymentBankName: string;
+  paymentAccountHolder: string;
+  paymentAccountNumber: string;
+}
+
+export async function sendBookingReceivedEmail(
+  params: BookingReceivedEmailParams
+): Promise<{ messageId: string }> {
+  const accent = /^#[0-9A-Fa-f]{6}$/.test(params.primaryColor) ? params.primaryColor : '#1F5E5B';
+  const e = escapeHtml;
+  const row = (label: string, value: string, last = false) =>
+    `<tr><td style="padding:10px 0;${last ? '' : 'border-bottom:1px solid #EFECE6;'}color:#5C645E;">${label}</td><td style="padding:10px 0;${last ? '' : 'border-bottom:1px solid #EFECE6;'}text-align:right;font-weight:600;">${value}</td></tr>`;
+
+  const payBlock = params.hasReceipt
+    ? `<p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;">Recibimos tu comprobante y lo estamos validando. Te avisaremos cuando tu cita quede confirmada.</p>`
+    : `<div style="background:#FFF8EC;border:1px solid #F0D9A8;border-radius:6px;padding:14px 16px;font-size:13px;line-height:1.6;color:#5A4410;margin-bottom:20px;">
+         <strong>Recordatorio de pago.</strong> Tu horario está reservado, pero la cita se confirma cuando recibimos tu comprobante${params.holdHours > 0 ? ` (tienes <strong>${params.holdHours} horas</strong>; pasado ese plazo la reserva se libera)` : ''}.<br />
+         Banco: <strong>${e(params.paymentBankName)}</strong><br />
+         Titular: <strong>${e(params.paymentAccountHolder)}</strong><br />
+         Cuenta: <strong>${e(params.paymentAccountNumber)}</strong><br />
+         Monto: <strong>${e(params.priceFormatted)}</strong><br />
+         Para enviar el comprobante, entra a nuestro sitio y usa la opción &laquo;Consultar cita&raquo; con tu código y este correo.
+       </div>`;
+
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#FAF9F6;padding:32px 16px;color:#1A1F1C;">
+      <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #E5E2DC;border-radius:8px;overflow:hidden;">
+        <div style="background:${accent};padding:24px 28px;color:#FFFFFF;">
+          <p style="margin:0 0 6px 0;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;opacity:0.85;">Reserva recibida</p>
+          <h1 style="margin:0;font-size:22px;font-weight:600;">${e(params.clinicName)}</h1>
+        </div>
+        <div style="padding:28px;">
+          <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;">Hola <strong>${e(params.patientName)}</strong>, registramos tu reserva. <strong>Guarda tu código</strong>: lo necesitas para consultar tu cita.</p>
+          <table style="width:100%;border-collapse:collapse;margin-bottom:20px;font-size:14px;">
+            ${row('Código de reserva', e(params.bookingCode))}
+            ${row('Especialidad', e(params.specialtyName))}
+            ${row('Fecha', e(params.appointmentDate))}
+            ${row('Hora', `${e(params.appointmentTime)} (${params.durationMinutes} min)`)}
+            ${row('Valor', e(params.priceFormatted), true)}
+          </table>
+          ${payBlock}
+          <div style="background:#FAF9F6;border:1px solid #E5E2DC;border-radius:6px;padding:14px 16px;font-size:13px;line-height:1.5;color:#4A524D;">
+            <strong>Dirección:</strong> ${e(params.clinicAddress)}<br />
+            <strong>Teléfono de contacto:</strong> ${e(params.clinicPhone)}<br />
+            Te recomendamos llegar 10 minutos antes de tu cita.
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  const info = await getTransport().sendMail({
+    from: { name: stripHeaderNewlines(params.clinicName), address: fromAddress() },
+    to: stripHeaderNewlines(params.patientEmail),
+    subject: stripHeaderNewlines(`Reserva recibida (${params.bookingCode}) - ${params.clinicName}`),
+    html,
+  });
+  return { messageId: info.messageId || '' };
 }

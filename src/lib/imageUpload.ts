@@ -56,9 +56,8 @@ export async function compressImageFileToDataUrl(
   });
 }
 
-export function formatCurrency(cents: number, currency = 'USD'): string {
-  const value = (cents / 100).toFixed(2);
-  return `$${value} ${currency}`;
+export function formatCurrency(cents: number, currency = 'BOB'): string {
+  return new Intl.NumberFormat('es-BO', { style: 'currency', currency }).format(cents / 100);
 }
 
 export const DAY_LABELS: { key: string; short: string; full: string }[] = [

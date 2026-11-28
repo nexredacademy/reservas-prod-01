@@ -1,12 +1,15 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
+  index,
   integer,
   jsonb,
   pgTable,
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 export interface DaySchedule {
@@ -17,13 +20,16 @@ export interface DaySchedule {
 
 export type SpecialtySchedule = Record<string, DaySchedule>; // "0" (Dom) .. "6" (Sáb)
 
+const createdAt = () =>
+  timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   uid: text('uid').notNull().unique(),
   email: text('email').notNull(),
   name: text('name').notNull().default(''),
   role: text('role').notNull().default('user'),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: createdAt(),
 });
 
 export const clinicSettings = pgTable('clinic_settings', {
@@ -38,12 +44,14 @@ export const clinicSettings = pgTable('clinic_settings', {
   accentColor: text('accent_color').notNull().default('#B4693E'),
   surfaceColor: text('surface_color').notNull().default('#FAF9F6'),
   heroImageUrl: text('hero_image_url').notNull(),
+  logoUrl: text('logo_url').notNull().default(''),
+  unpaidHoldHours: integer('unpaid_hold_hours').notNull().default(24),
   paymentQrImage: text('payment_qr_image').notNull().default(''),
-  paymentBankName: text('payment_bank_name').notNull().default('Banco Central Clínico'),
-  paymentAccountHolder: text('payment_account_holder').notNull().default('Centro Médico Integral S.A.'),
-  paymentAccountNumber: text('payment_account_number').notNull().default('0012-4500-8890-1234'),
+  paymentBankName: text('payment_bank_name').notNull().default(''),
+  paymentAccountHolder: text('payment_account_holder').notNull().default(''),
+  paymentAccountNumber: text('payment_account_number').notNull().default(''),
   paymentInstructions: text('payment_instructions').notNull(),
-  updatedAt: timestamp('updated_at').defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const specialties = pgTable('specialties', {
@@ -51,12 +59,12 @@ export const specialties = pgTable('specialties', {
   name: text('name').notNull(),
   description: text('description').notNull(),
   durationMinutes: integer('duration_minutes').notNull().default(30),
-  priceCents: integer('price_cents').notNull().default(4500),
-  currency: text('currency').notNull().default('USD'),
+  priceCents: integer('price_cents').notNull().default(15000),
+  currency: text('currency').notNull().default('BOB'),
   scheduleJson: jsonb('schedule_json').$type<SpecialtySchedule>().notNull(),
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: createdAt(),
 });
 
 export const doctors = pgTable('doctors', {
@@ -72,7 +80,7 @@ export const doctors = pgTable('doctors', {
   photoUrl: text('photo_url').notNull(),
   sortOrder: integer('sort_order').notNull().default(0),
   isActive: boolean('is_active').notNull().default(true),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: createdAt(),
 });
 
 export const galleryItems = pgTable('gallery_items', {
@@ -81,36 +89,51 @@ export const galleryItems = pgTable('gallery_items', {
   caption: text('caption').notNull(),
   imageUrl: text('image_url').notNull(),
   sortOrder: integer('sort_order').notNull().default(0),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: createdAt(),
 });
 
-export const appointments = pgTable('appointments', {
-  id: serial('id').primaryKey(),
-  bookingCode: text('booking_code').notNull().unique(),
-  specialtyId: integer('specialty_id')
-    .references(() => specialties.id, { onDelete: 'restrict' })
-    .notNull(),
-  specialtyName: text('specialty_name').notNull(),
-  appointmentDate: text('appointment_date').notNull(), // YYYY-MM-DD
-  appointmentTime: text('appointment_time').notNull(), // HH:mm
-  durationMinutes: integer('duration_minutes').notNull(),
-  priceCents: integer('price_cents').notNull(),
-  patientName: text('patient_name').notNull(),
-  patientEmail: text('patient_email').notNull(),
-  patientPhone: text('patient_phone').notNull(),
-  notes: text('notes').notNull().default(''),
-  status: text('status').notNull().default('pending_validation'),
-  receiptImage: text('receipt_image').notNull(),
-  receiptReference: text('receipt_reference').notNull(),
-  receiptPayerName: text('receipt_payer_name').notNull(),
-  receiptBank: text('receipt_bank').notNull().default(''),
-  paymentVerified: boolean('payment_verified').notNull().default(false),
-  paymentVerifiedAt: timestamp('payment_verified_at'),
-  emailNotificationSent: boolean('email_notification_sent').notNull().default(false),
-  emailSentAt: timestamp('email_sent_at'),
-  adminNotes: text('admin_notes').notNull().default(''),
-  createdAt: timestamp('created_at').defaultNow(),
-});
+export const appointments = pgTable(
+  'appointments',
+  {
+    id: serial('id').primaryKey(),
+    bookingCode: text('booking_code').notNull().unique(),
+    specialtyId: integer('specialty_id')
+      .references(() => specialties.id, { onDelete: 'restrict' })
+      .notNull(),
+    specialtyName: text('specialty_name').notNull(),
+    appointmentDate: text('appointment_date').notNull(), // YYYY-MM-DD
+    appointmentTime: text('appointment_time').notNull(), // HH:mm
+    durationMinutes: integer('duration_minutes').notNull(),
+    priceCents: integer('price_cents').notNull(),
+    patientName: text('patient_name').notNull(),
+    patientEmail: text('patient_email').notNull(),
+    patientPhone: text('patient_phone').notNull(),
+    notes: text('notes').notNull().default(''),
+    status: text('status').notNull().default('pending_validation'),
+    receiptImage: text('receipt_image').notNull().default(''),
+    receiptReference: text('receipt_reference').notNull().default(''),
+    receiptPayerName: text('receipt_payer_name').notNull().default(''),
+    receiptBank: text('receipt_bank').notNull().default(''),
+    paymentVerified: boolean('payment_verified').notNull().default(false),
+    paymentVerifiedAt: timestamp('payment_verified_at', { withTimezone: true }),
+    emailNotificationSent: boolean('email_notification_sent').notNull().default(false),
+    emailSentAt: timestamp('email_sent_at', { withTimezone: true }),
+    adminNotes: text('admin_notes').notNull().default(''),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // Un horario solo puede tener una cita activa (pendiente o confirmada).
+    uniqueIndex('appointments_active_slot_uq')
+      .on(t.specialtyId, t.appointmentDate, t.appointmentTime)
+      .where(sql`${t.status} <> 'cancelled'`),
+    index('appointments_date_idx').on(t.appointmentDate),
+    index('appointments_created_idx').on(t.createdAt),
+    check(
+      'appointments_status_chk',
+      sql`${t.status} in ('pending_payment', 'pending_validation', 'confirmed', 'cancelled')`
+    ),
+  ]
+);
 
 export const specialtiesRelations = relations(specialties, ({ many }) => ({
   doctors: many(doctors),

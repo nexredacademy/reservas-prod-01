@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ClinicSettings, Specialty, TimeSlot } from '../types/clinic';
 import { compressImageFileToDataUrl, DAY_LABELS, formatCurrency } from '../lib/imageUpload';
+import { buildBookingReminderText, whatsappLinkTo } from '../lib/whatsapp';
 import { SafeImage } from './SafeImage';
 
 interface BookingSectionProps {
@@ -60,7 +61,7 @@ export function BookingSection({
 }: BookingSectionProps) {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const today = useMemo(() => new Date(), []);
-  const todayStr = useMemo(() => today.toISOString().slice(0, 10), [today]);
+  const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/La_Paz' }).format(today), [today]);
 
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
@@ -246,8 +247,8 @@ export function BookingSection({
       setFormError('Por favor ingresa un correo electrónico válido.');
       return;
     }
-    if (patientPhone.trim().length < 6) {
-      setFormError('Por favor ingresa un teléfono de contacto válido.');
+    if (!/^[2-467]\d{7}$/.test(patientPhone.replace(/[\s().-]/g, '').replace(/^(\+591|00591)/, ''))) {
+      setFormError('Ingresa un teléfono boliviano válido de 8 dígitos (por ejemplo 71234567).');
       return;
     }
     if (!receiptPayerName.trim()) {
@@ -260,11 +261,7 @@ export function BookingSection({
   const handleSubmitBooking = async (e: FormEvent) => {
     e.preventDefault();
     if (!activeSpecialty) return;
-    if (!receiptImage) {
-      setFormError('Sube la imagen del comprobante de transferencia para completar tu reserva.');
-      return;
-    }
-    if (receiptReference.trim().length < 2 || receiptPayerName.trim().length < 2) {
+    if (receiptImage && (receiptReference.trim().length < 2 || receiptPayerName.trim().length < 2)) {
       setFormError('Ingresa el número de referencia y el nombre del titular de la transferencia.');
       return;
     }
@@ -283,10 +280,14 @@ export function BookingSection({
           patientEmail: patientEmail.trim(),
           patientPhone: patientPhone.trim(),
           notes: notes.trim(),
-          receiptImage,
-          receiptReference: receiptReference.trim(),
-          receiptPayerName: receiptPayerName.trim(),
-          receiptBank: receiptBank.trim(),
+          ...(receiptImage
+            ? {
+                receiptImage,
+                receiptReference: receiptReference.trim(),
+                receiptPayerName: receiptPayerName.trim(),
+                receiptBank: receiptBank.trim(),
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -664,7 +665,7 @@ export function BookingSection({
                   required
                   value={patientPhone}
                   onChange={(e) => setPatientPhone(e.target.value)}
-                  placeholder="+52 55 0000 0000"
+                  placeholder="71234567"
                   className="w-full rounded-lg border border-[var(--clinic-border)] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--clinic-primary)]"
                 />
               </div>
@@ -833,7 +834,6 @@ export function BookingSection({
                     <input
                       id="receipt-ref"
                       type="text"
-                      required
                       value={receiptReference}
                       onChange={(e) => setReceiptReference(e.target.value)}
                       placeholder="Ej. TRF-904821"
@@ -850,7 +850,6 @@ export function BookingSection({
                     <input
                       id="receipt-payer"
                       type="text"
-                      required
                       value={receiptPayerName}
                       onChange={(e) => setReceiptPayerName(e.target.value)}
                       placeholder="Nombre del titular"
@@ -876,7 +875,7 @@ export function BookingSection({
                 <div className="pt-4 border-t border-[var(--clinic-border)] flex flex-wrap items-center justify-between gap-4">
                   <p className="text-xs text-[var(--clinic-muted)] flex items-center gap-1.5">
                     <FileImage className="w-4 h-4 shrink-0" />
-                    <span>Tu turno queda reservado mientras validamos el comprobante.</span>
+                    <span>{receiptImage ? 'Tu turno queda reservado mientras validamos el comprobante.' : `Puedes reservar ahora y pagar después.${settings.unpaidHoldHours > 0 ? ` Tienes ${settings.unpaidHoldHours} h para enviar tu comprobante.` : ''}`}</span>
                   </p>
                   <button
                     type="submit"
@@ -884,7 +883,7 @@ export function BookingSection({
                     className="px-6 py-2.5 rounded-lg text-sm font-medium text-white disabled:opacity-60 whitespace-nowrap shrink-0"
                     style={{ backgroundColor: 'var(--clinic-primary)' }}
                   >
-                    {submitting ? 'Registrando reserva...' : 'Enviar reserva y comprobante'}
+                    {submitting ? 'Registrando reserva...' : receiptImage ? 'Enviar reserva y comprobante' : 'Reservar y pagar después'}
                   </button>
                 </div>
               </div>
@@ -903,7 +902,7 @@ export function BookingSection({
               </div>
               <div>
                 <p className="text-xs font-medium text-[var(--clinic-accent)] uppercase tracking-wider">
-                  Solicitud recibida · Pendiente de validación
+                  {createdBooking.receiptReference ? 'Solicitud recibida · Pendiente de validación' : 'Horario reservado · Pendiente de pago'}
                 </p>
                 <h3 className="font-display text-2xl font-semibold text-[var(--clinic-ink)]">
                   Código {createdBooking.bookingCode}
@@ -911,18 +910,48 @@ export function BookingSection({
               </div>
             </div>
 
-            <p className="text-sm text-[var(--clinic-muted)] leading-relaxed mb-6">
-              Hemos apartado temporalmente tu horario y recibido tu comprobante (Ref.{' '}
-              <strong className="text-[var(--clinic-ink)] font-mono-tabular">
-                {createdBooking.receiptReference}
-              </strong>
-              ). Cuando el equipo administrativo verifique la transferencia, recibirás un
-              correo automático de confirmación en{' '}
-              <strong className="text-[var(--clinic-ink)]">
-                {createdBooking.patientEmail}
-              </strong>
-              .
-            </p>
+            {createdBooking.receiptReference ? (
+              <p className="text-sm text-[var(--clinic-muted)] leading-relaxed mb-6">
+                Hemos apartado temporalmente tu horario y recibido tu comprobante (Ref.{' '}
+                <strong className="text-[var(--clinic-ink)] font-mono-tabular">
+                  {createdBooking.receiptReference}
+                </strong>
+                ). Cuando el equipo administrativo verifique la transferencia, recibirás un
+                correo automático de confirmación en{' '}
+                <strong className="text-[var(--clinic-ink)]">
+                  {createdBooking.patientEmail}
+                </strong>
+                .
+              </p>
+            ) : (
+              <div className="mb-6 space-y-4">
+                <p className="text-sm text-[var(--clinic-muted)] leading-relaxed">
+                  Tu horario quedó reservado. <strong className="text-[var(--clinic-ink)]">Guarda tu código</strong>{' '}
+                  (<span className="font-mono-tabular">{createdBooking.bookingCode}</span>): con él y tu correo
+                  puedes consultar el estado de tu cita y enviar tu comprobante de pago desde la sección de
+                  consulta de esta página.
+                  {settings.unpaidHoldHours > 0 && (
+                    <>
+                      {' '}Para no perder tu horario, envía el comprobante dentro de las próximas{' '}
+                      <strong className="text-[var(--clinic-ink)]">{settings.unpaidHoldHours} horas</strong>.
+                    </>
+                  )}
+                </p>
+                <div className="rounded-lg border border-[var(--clinic-border)] bg-[var(--clinic-surface)] p-4 flex flex-wrap items-start gap-4">
+                  <SafeImage
+                    src={settings.paymentQrImage}
+                    alt="Código QR para transferencia bancaria"
+                    fallbackTitle="QR bancario"
+                    className="w-28 h-28 object-contain bg-white rounded border border-[var(--clinic-border)]"
+                  />
+                  <div className="text-xs space-y-1 text-[var(--clinic-muted)]">
+                    <p>Banco: <span className="font-medium text-[var(--clinic-ink)]">{settings.paymentBankName}</span></p>
+                    <p>Titular: <span className="font-medium text-[var(--clinic-ink)]">{settings.paymentAccountHolder}</span></p>
+                    <p>Cuenta: <span className="font-mono-tabular font-medium text-[var(--clinic-ink)]">{settings.paymentAccountNumber}</span></p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="border-t border-b border-[var(--clinic-border)] py-4 space-y-2 text-sm mb-6">
               <div className="flex justify-between">
@@ -946,6 +975,53 @@ export function BookingSection({
                 </span>
               </div>
             </div>
+
+            {(() => {
+              const reminder = buildBookingReminderText({
+                patientName: createdBooking.patientName,
+                bookingCode: createdBooking.bookingCode,
+                specialtyName: createdBooking.specialtyName,
+                appointmentDate: createdBooking.appointmentDate,
+                appointmentTime: createdBooking.appointmentTime,
+                priceFormatted: formatCurrency(createdBooking.priceCents),
+                clinicName: settings.clinicName,
+                address: settings.address,
+                bankName: settings.paymentBankName,
+                accountHolder: settings.paymentAccountHolder,
+                accountNumber: settings.paymentAccountNumber,
+                holdHours: settings.unpaidHoldHours,
+                hasReceipt: Boolean(createdBooking.receiptReference),
+              });
+              const toMe = whatsappLinkTo(patientPhone, reminder);
+              const toClinic = whatsappLinkTo(
+                settings.phone,
+                `Hola, soy ${createdBooking.patientName}. Mi código de reserva es ${createdBooking.bookingCode}.`
+              );
+              return (
+                <div className="mb-6 flex flex-wrap gap-2">
+                  {toMe && (
+                    <a
+                      href={toMe}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
+                    >
+                      Enviarme el código por WhatsApp
+                    </a>
+                  )}
+                  {toClinic && (
+                    <a
+                      href={toClinic}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[var(--clinic-border)] text-xs font-medium text-[var(--clinic-ink)] hover:bg-[var(--clinic-surface)]"
+                    >
+                      Escribir a la clínica por WhatsApp
+                    </a>
+                  )}
+                </div>
+              );
+            })()}
 
             <button
               type="button"

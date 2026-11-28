@@ -50,3 +50,12 @@ export function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+
+/** Teléfono boliviano: celular (6/7) o fijo (2/3/4), 8 dígitos, con o sin +591. */
+export function isValidBoPhone(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  let digits = value.replace(/[\s().-]/g, '');
+  if (digits.startsWith('+591')) digits = digits.slice(4);
+  else if (digits.startsWith('00591')) digits = digits.slice(5);
+  return /^[2-467]\d{7}$/.test(digits);
+}
