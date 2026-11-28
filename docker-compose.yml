@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SQL_DB_NAME:-clinic_reservas}
+      POSTGRES_USER: ${SQL_ADMIN_USER:-clinic_admin}
+      POSTGRES_PASSWORD: ${SQL_ADMIN_PASSWORD:-changeme_strong_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SQL_ADMIN_USER:-clinic_admin} -d ${SQL_DB_NAME:-clinic_reservas}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      SQL_HOST: postgres
+      SQL_DB_NAME: ${SQL_DB_NAME:-clinic_reservas}
+      SQL_USER: ${SQL_USER:-clinic_admin}
+      SQL_PASSWORD: ${SQL_PASSWORD:-changeme_strong_password}
+      SQL_ADMIN_USER: ${SQL_ADMIN_USER:-clinic_admin}
+      SQL_ADMIN_PASSWORD: ${SQL_ADMIN_PASSWORD:-changeme_strong_password}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+
+volumes:
+  postgres_data:

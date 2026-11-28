@@ -1,0 +1,6 @@
+{
+  "name": "Clínica Serena Salud — Gestión de Reservas Médicas",
+  "description": "Sistema de agendamiento médico en línea, validación de pagos por QR y panel administrativo personalizable.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
