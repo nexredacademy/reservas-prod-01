@@ -299,17 +299,17 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
         if (data.emailError) {
           setBannerMessage({
             type: 'err',
-            text: `Pago validado y cita confirmada, pero ocurrió un error al enviar el correo: ${data.emailError}`,
+            text: `${data.appointment.paymentVerified ? 'Pago validado y cita confirmada' : 'Cita confirmada sin pago registrado'}, pero ocurrió un error al enviar el correo: ${data.emailError}`,
           });
         } else if (data.emailSent) {
           setBannerMessage({
             type: 'ok',
-            text: `Pago verificado, cita ${data.appointment.bookingCode} confirmada y correo enviado a ${data.appointment.patientEmail}.`,
+            text: `${data.appointment.paymentVerified ? 'Pago verificado, cita' : 'Sin pago registrado, cita'} ${data.appointment.bookingCode} confirmada y correo enviado a ${data.appointment.patientEmail}.`,
           });
         } else {
           setBannerMessage({
             type: 'ok',
-            text: `Pago verificado y cita ${data.appointment.bookingCode} confirmada.`,
+            text: `${data.appointment.paymentVerified ? 'Pago verificado y cita' : 'Sin pago registrado: cita'} ${data.appointment.bookingCode} confirmada.`,
           });
         }
       } else {
@@ -2066,9 +2066,9 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     </p>
                     <p className="text-xs text-amber-900 leading-relaxed">
                       {pendingConfirmationAction.mode === 'confirm_email' &&
-                        `Se aprobará el pago de ${selectedAppointment.patientName}, la cita ${selectedAppointment.bookingCode} quedará Confirmada y se enviará un correo automático de confirmación a ${selectedAppointment.patientEmail}.`}
+                        `${selectedAppointment.status === 'pending_payment' ? 'Se confirmará sin pago registrado (se cobrará en el consultorio) a' : 'Se aprobará el pago de'} ${selectedAppointment.patientName}, la cita ${selectedAppointment.bookingCode} quedará Confirmada y se enviará un correo automático de confirmación a ${selectedAppointment.patientEmail}.`}
                       {pendingConfirmationAction.mode === 'confirm_only' &&
-                        `Se validará el pago y la cita ${selectedAppointment.bookingCode} pasará a estado Confirmada sin enviar correo electrónico.`}
+                        `${selectedAppointment.status === 'pending_payment' ? 'Se confirmará sin pago registrado la cita' : 'Se validará el pago y la cita'} ${selectedAppointment.bookingCode} pasará a estado Confirmada sin enviar correo electrónico.`}
                       {pendingConfirmationAction.mode === 'cancel_email' &&
                         `Se cancelará la cita ${selectedAppointment.bookingCode}, el horario quedará libre y se enviará una notificación a ${selectedAppointment.patientEmail}.`}
                       {pendingConfirmationAction.mode === 'cancel_only' &&
@@ -2109,14 +2109,14 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                           style={{ backgroundColor: 'var(--clinic-primary)' }}
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          <span>Validar pago y enviar correo</span>
+                          <span>{selectedAppointment.status === 'pending_payment' ? 'Confirmar sin pago (se cobra en consultorio) y enviar correo' : 'Validar pago y enviar correo'}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setPendingConfirmationAction({ mode: 'confirm_only' })}
                           className="w-full px-4 py-2 rounded-lg border border-[var(--clinic-border)] text-xs font-medium text-[var(--clinic-ink)] hover:bg-[var(--clinic-surface)]"
                         >
-                          Confirmar cita sin enviar correo
+                          {selectedAppointment.status === 'pending_payment' ? 'Confirmar sin pago, sin enviar correo' : 'Confirmar cita sin enviar correo'}
                         </button>
                       </>
                     )}

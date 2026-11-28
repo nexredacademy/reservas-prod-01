@@ -17,6 +17,7 @@ interface ConfirmationEmailParams {
   primaryColor: string;
   type: 'confirmed' | 'cancelled';
   cancellationReason?: string;
+  paymentPending?: boolean;
 }
 
 let transport: Transporter | null = null;
@@ -84,7 +85,7 @@ export async function sendClinicNotificationEmail(
           <div style="padding: 28px;">
             <p style="margin: 0 0 16px 0; font-size: 15px; line-height: 1.6;">Hola <strong>${htmlPatient}</strong>,</p>
             <p style="margin: 0 0 20px 0; font-size: 15px; line-height: 1.6;">
-              Hemos verificado exitosamente tu comprobante de transferencia (Ref. <strong>${htmlRef}</strong>). Tu cita médica ha quedado <strong>confirmada</strong> con los siguientes detalles:
+              ${params.paymentPending ? 'Tu cita médica ha quedado <strong>confirmada</strong>. El pago se realizará en el consultorio. Estos son los detalles:' : 'Hemos verificado exitosamente tu comprobante de transferencia (Ref. <strong>' + htmlRef + '</strong>). Tu cita médica ha quedado <strong>confirmada</strong> con los siguientes detalles:'}
             </p>
             <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px; font-size: 14px;">
               <tr>
@@ -104,7 +105,7 @@ export async function sendClinicNotificationEmail(
                 <td style="padding: 10px 0; border-bottom: 1px solid #EFECE6; text-align: right; font-weight: 600;">${htmlTime} (${params.durationMinutes} min)</td>
               </tr>
               <tr>
-                <td style="padding: 10px 0; color: #5C645E;">Valor validado</td>
+                <td style="padding: 10px 0; color: #5C645E;">${params.paymentPending ? 'Valor a pagar en el consultorio' : 'Valor validado'}</td>
                 <td style="padding: 10px 0; text-align: right; font-weight: 600;">${htmlPrice}</td>
               </tr>
             </table>

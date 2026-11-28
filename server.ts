@@ -1047,6 +1047,7 @@ app.post('/api/admin/appointments/:id/confirm', requireAdmin, async (req: AuthRe
           receiptReference: appt.receiptReference,
           primaryColor: settings?.primaryColor || '#1F5E5B',
           type: 'confirmed',
+          paymentPending: appt.receiptImage === '',
         });
         emailSent = true;
         emailSentAt = new Date();
@@ -1063,8 +1064,9 @@ app.post('/api/admin/appointments/:id/confirm', requireAdmin, async (req: AuthRe
       .update(appointments)
       .set({
         status: 'confirmed',
-        paymentVerified: true,
-        paymentVerifiedAt: appt.paymentVerifiedAt || new Date(),
+        // Solo se marca el pago como verificado si el paciente envió un comprobante.
+        paymentVerified: appt.receiptImage !== '',
+        paymentVerifiedAt: appt.receiptImage !== '' ? appt.paymentVerifiedAt || new Date() : null,
         emailNotificationSent: emailSent,
         emailSentAt,
         adminNotes: adminNotes || appt.adminNotes,

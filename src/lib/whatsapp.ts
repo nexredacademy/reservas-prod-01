@@ -7,6 +7,7 @@ export function normalizeBoMobile(raw: string): string | null {
 
 interface WhatsappAppointment {
   status: 'pending_payment' | 'pending_validation' | 'confirmed' | 'cancelled';
+  paymentVerified?: boolean;
   patientName: string;
   patientPhone: string;
   bookingCode: string;
@@ -22,7 +23,7 @@ export function buildWhatsappLink(appt: WhatsappAppointment, clinicName: string)
   const hello = `Hola ${appt.patientName}, `;
   let text: string;
   if (appt.status === 'confirmed') {
-    text = `${hello}tu cita ${appt.bookingCode} (${detail}) en ${clinicName} está confirmada. ¡Te esperamos!`;
+    text = `${hello}tu cita ${appt.bookingCode} (${detail}) en ${clinicName} está confirmada.${appt.paymentVerified === false ? ' El pago se realiza en el consultorio.' : ''} ¡Te esperamos!`;
   } else if (appt.status === 'cancelled') {
     text = `${hello}lamentamos informarte que tu cita ${appt.bookingCode} (${detail}) en ${clinicName} fue cancelada. Escríbenos si deseas reagendar.`;
   } else if (appt.status === 'pending_payment') {
