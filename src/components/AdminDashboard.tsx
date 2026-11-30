@@ -35,6 +35,7 @@ import {
   subscribeToAuth,
 } from '../lib/firebase';
 import { buildWhatsappLink } from '../lib/whatsapp';
+import { BUSINESS_TYPES, vocabFor } from '../lib/vocabulary';
 import { compressImageFileToDataUrl, DAY_LABELS, formatCurrency } from '../lib/imageUpload';
 import { SafeImage } from './SafeImage';
 
@@ -116,6 +117,8 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
 
   // Datos cargados del servidor
   const [settings, setSettings] = useState<ClinicSettings | null>(null);
+  const v = vocabFor(settings?.businessType);
+  const ap = v.appointment.toLowerCase();
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
@@ -299,17 +302,17 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
         if (data.emailError) {
           setBannerMessage({
             type: 'err',
-            text: `${data.appointment.paymentVerified ? 'Pago validado y cita confirmada' : 'Cita confirmada sin pago registrado'}, pero ocurrió un error al enviar el correo: ${data.emailError}`,
+            text: `${data.appointment.paymentVerified ? `Pago validado y ${ap} confirmada` : `${v.appointment} confirmada sin pago registrado`}, pero ocurrió un error al enviar el correo: ${data.emailError}`,
           });
         } else if (data.emailSent) {
           setBannerMessage({
             type: 'ok',
-            text: `${data.appointment.paymentVerified ? 'Pago verificado, cita' : 'Sin pago registrado, cita'} ${data.appointment.bookingCode} confirmada y correo enviado a ${data.appointment.patientEmail}.`,
+            text: `${data.appointment.paymentVerified ? `Pago verificado, ${ap}` : `Sin pago registrado, ${ap}`} ${data.appointment.bookingCode} confirmada y correo enviado a ${data.appointment.patientEmail}.`,
           });
         } else {
           setBannerMessage({
             type: 'ok',
-            text: `${data.appointment.paymentVerified ? 'Pago verificado y cita' : 'Sin pago registrado: cita'} ${data.appointment.bookingCode} confirmada.`,
+            text: `${data.appointment.paymentVerified ? `Pago verificado y ${ap}` : `Sin pago registrado: ${ap}`} ${data.appointment.bookingCode} confirmada.`,
           });
         }
       } else {
@@ -328,12 +331,12 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
         setPendingConfirmationAction(null);
         setBannerMessage({
           type: 'ok',
-          text: `Cita ${data.appointment.bookingCode} cancelada y horario liberado.`,
+          text: `${v.appointment} ${data.appointment.bookingCode} cancelada y horario liberado.`,
         });
       }
       onDataUpdated();
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Error al procesar la cita.';
+      const message = err instanceof Error ? err.message : `Error al procesar la ${ap}.`;
       setBannerMessage({ type: 'err', text: message });
       setPendingConfirmationAction(null);
     } finally {
@@ -390,7 +393,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
         setSpecialties((prev) =>
           prev.map((s) => (s.id === editingSpecialtyId ? data.specialty : s))
         );
-        setBannerMessage({ type: 'ok', text: 'Especialidad y horarios actualizados.' });
+        setBannerMessage({ type: 'ok', text: `Se actualizaron los datos y horarios de ${v.theService}.` });
       } else {
         const data = await authorizedFetch('/api/admin/specialties', {
           method: 'POST',
@@ -398,13 +401,13 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
         });
         setSpecialties((prev) => [...prev, data.specialty]);
         startNewSpecialty();
-        setBannerMessage({ type: 'ok', text: 'Especialidad agregada correctamente.' });
+        setBannerMessage({ type: 'ok', text: `Se agregó ${v.aService} correctamente.` });
       }
       onDataUpdated();
     } catch (err) {
       setBannerMessage({
         type: 'err',
-        text: err instanceof Error ? err.message : 'No se pudo guardar la especialidad.',
+        text: err instanceof Error ? err.message : `No se pudo guardar ${v.theService}.`,
       });
     } finally {
       setSavingSpecialty(false);
@@ -419,7 +422,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
       if (data.deleted) {
         setSpecialties((prev) => prev.filter((s) => s.id !== id));
         if (editingSpecialtyId === id) startNewSpecialty();
-        setBannerMessage({ type: 'ok', text: 'Especialidad eliminada.' });
+        setBannerMessage({ type: 'ok', text: `Se eliminó ${v.theService}.` });
       } else if (data.specialty) {
         setSpecialties((prev) => prev.map((s) => (s.id === id ? data.specialty : s)));
         setBannerMessage({ type: 'ok', text: data.message });
@@ -493,7 +496,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
           body: JSON.stringify(payload),
         });
         setDoctors((prev) => prev.map((d) => (d.id === editingDoctorId ? data.doctor : d)));
-        setBannerMessage({ type: 'ok', text: 'Perfil del doctor actualizado.' });
+        setBannerMessage({ type: 'ok', text: 'Perfil actualizado.' });
       } else {
         const data = await authorizedFetch('/api/admin/doctors', {
           method: 'POST',
@@ -501,13 +504,13 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
         });
         setDoctors((prev) => [...prev, data.doctor]);
         startNewDoctor();
-        setBannerMessage({ type: 'ok', text: 'Doctor añadido al directorio.' });
+        setBannerMessage({ type: 'ok', text: 'Perfil añadido al equipo.' });
       }
       onDataUpdated();
     } catch (err) {
       setBannerMessage({
         type: 'err',
-        text: err instanceof Error ? err.message : 'No se pudo guardar el doctor.',
+        text: err instanceof Error ? err.message : 'No se pudo guardar el perfil.',
       });
     } finally {
       setSavingDoctor(false);
@@ -519,12 +522,12 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
       await authorizedFetch(`/api/admin/doctors/${id}`, { method: 'DELETE' });
       setDoctors((prev) => prev.filter((d) => d.id !== id));
       if (editingDoctorId === id) startNewDoctor();
-      setBannerMessage({ type: 'ok', text: 'Doctor eliminado del directorio.' });
+      setBannerMessage({ type: 'ok', text: 'Perfil eliminado del equipo.' });
       onDataUpdated();
     } catch (err) {
       setBannerMessage({
         type: 'err',
-        text: err instanceof Error ? err.message : 'No se pudo eliminar el doctor.',
+        text: err instanceof Error ? err.message : 'No se pudo eliminar el perfil.',
       });
     }
   };
@@ -698,14 +701,14 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--clinic-muted)] hover:text-[var(--clinic-ink)] mb-6"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Volver al sitio del consultorio</span>
+            <span>Volver al sitio</span>
           </button>
 
           <h1 className="font-display text-2xl font-semibold text-[var(--clinic-ink)] mb-2">
             Panel de Control Administrativo
           </h1>
           <p className="text-sm text-[var(--clinic-muted)] leading-relaxed mb-6">
-            Inicia sesión con tu cuenta de Google autorizada para gestionar horarios, doctores, galería, paleta corporativa y validar pagos y enviar confirmaciones por correo.
+            Inicia sesión con tu cuenta de Google autorizada para gestionar horarios, equipo, galería, paleta corporativa y validar pagos y enviar confirmaciones por correo.
           </p>
 
           {authError && (
@@ -774,12 +777,12 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
   const navItems: { id: AdminTab; label: string; icon: typeof Calendar; badge?: number }[] = [
     {
       id: 'appointments',
-      label: 'Citas y Pagos',
+      label: `${v.appointments} y Pagos`,
       icon: CreditCard,
       badge: kpis.pending > 0 ? kpis.pending : undefined,
     },
-    { id: 'specialties', label: 'Especialidades y Horarios', icon: Clock },
-    { id: 'doctors', label: 'Doctores', icon: Stethoscope },
+    { id: 'specialties', label: `${v.services} y Horarios`, icon: Clock },
+    { id: 'doctors', label: v.professionals, icon: Stethoscope },
     { id: 'gallery', label: 'Galería', icon: ImageIcon },
     { id: 'settings', label: 'Configuración y Paleta', icon: Palette },
   ];
@@ -914,7 +917,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                   </p>
                 </div>
                 <div className="p-5">
-                  <p className="text-xs text-[var(--clinic-muted)]">Citas confirmadas</p>
+                  <p className="text-xs text-[var(--clinic-muted)]">{v.appointments} confirmadas</p>
                   <p className="font-mono-tabular text-2xl font-semibold text-emerald-700 mt-1">
                     {kpis.confirmed}
                   </p>
@@ -971,7 +974,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     type="text"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Buscar paciente, código o ref..."
+                    placeholder={`Buscar ${v.client.toLowerCase()}, código o ref...`}
                     className="w-full bg-white border border-[var(--clinic-border)] rounded-lg pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--clinic-primary)]"
                   />
                 </div>
@@ -983,7 +986,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                   <div className="p-10 text-center">
                     <Users className="w-8 h-8 text-[var(--clinic-muted)]/50 mx-auto mb-2" />
                     <p className="text-sm font-medium text-[var(--clinic-ink)]">
-                      No hay citas para mostrar
+                      No hay {v.appointments.toLowerCase()} para mostrar
                     </p>
                     <p className="text-xs text-[var(--clinic-muted)] mt-1">
                       Las reservas registradas desde la landing aparecerán aquí con su comprobante adjunto.
@@ -995,8 +998,8 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                       <thead className="bg-[var(--clinic-surface)] border-b border-[var(--clinic-border)] text-xs text-[var(--clinic-muted)]">
                         <tr>
                           <th className="px-4 py-3 font-medium">Código</th>
-                          <th className="px-4 py-3 font-medium">Paciente</th>
-                          <th className="px-4 py-3 font-medium">Especialidad</th>
+                          <th className="px-4 py-3 font-medium">{v.client}</th>
+                          <th className="px-4 py-3 font-medium">{v.service}</th>
                           <th className="px-4 py-3 font-medium">Fecha y Hora</th>
                           <th className="px-4 py-3 font-medium">Ref. Transferencia</th>
                           <th className="px-4 py-3 font-medium text-right">Valor</th>
@@ -1070,7 +1073,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
               {/* Lista de especialidades */}
               <div className="lg:col-span-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-lg font-semibold">Especialidades</h2>
+                  <h2 className="font-display text-lg font-semibold">{v.services}</h2>
                   <button
                     type="button"
                     onClick={startNewSpecialty}
@@ -1131,12 +1134,12 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                 className="lg:col-span-7 bg-white border border-[var(--clinic-border)] rounded-lg p-6 space-y-5"
               >
                 <h3 className="font-display text-lg font-semibold">
-                  {editingSpecialtyId ? 'Editar especialidad y horarios' : 'Agregar especialidad'}
+                  {editingSpecialtyId ? `Editar ${v.service.toLowerCase()} y horarios` : `Agregar ${v.service.toLowerCase()}`}
                 </h3>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="md:col-span-2">
-                    <label className="block text-xs font-medium mb-1">Nombre de la especialidad</label>
+                    <label className="block text-xs font-medium mb-1">Nombre {v.ofService}</label>
                     <input
                       type="text"
                       required
@@ -1195,7 +1198,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                       checked={specForm.isActive}
                       onChange={(e) => setSpecForm({ ...specForm, isActive: e.target.checked })}
                     />
-                    <span>Especialidad visible y habilitada para reservas</span>
+                    <span>Visible y disponible para reservas</span>
                   </label>
                 </div>
 
@@ -1281,8 +1284,8 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     {savingSpecialty
                       ? 'Guardando...'
                       : editingSpecialtyId
-                      ? 'Actualizar especialidad'
-                      : 'Crear especialidad'}
+                      ? `Actualizar ${v.service.toLowerCase()}`
+                      : `Crear ${v.service.toLowerCase()}`}
                   </button>
                 </div>
               </form>
@@ -1294,7 +1297,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-lg font-semibold">Listado de Doctores</h2>
+                  <h2 className="font-display text-lg font-semibold">Listado de {v.professionals.toLowerCase()}</h2>
                   <button
                     type="button"
                     onClick={startNewDoctor}
@@ -1302,7 +1305,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     style={{ backgroundColor: 'var(--clinic-primary)' }}
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Nuevo doctor</span>
+                    <span>Nuevo {v.professional.toLowerCase()}</span>
                   </button>
                 </div>
 
@@ -1352,7 +1355,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                 className="lg:col-span-7 bg-white border border-[var(--clinic-border)] rounded-lg p-6 space-y-4"
               >
                 <h3 className="font-display text-lg font-semibold">
-                  {editingDoctorId ? 'Editar perfil médico' : 'Agregar especialista'}
+                  {editingDoctorId ? `Editar perfil de ${v.professional.toLowerCase()}` : `Agregar ${v.professional.toLowerCase()}`}
                 </h3>
 
                 <div className="flex items-center gap-4">
@@ -1392,12 +1395,12 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                       required
                       value={docForm.title}
                       onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
-                      placeholder="Médico Especialista"
+                      placeholder={v.professional}
                       className="w-full rounded-lg border border-[var(--clinic-border)] px-3 py-2 text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium mb-1">Especialidad</label>
+                    <label className="block text-xs font-medium mb-1">{v.service}</label>
                     <select
                       value={docForm.specialtyId}
                       onChange={(e) => {
@@ -1452,7 +1455,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                       ? 'Guardando...'
                       : editingDoctorId
                       ? 'Guardar cambios'
-                      : 'Agregar doctor'}
+                      : `Agregar ${v.professional.toLowerCase()}`}
                   </button>
                 </div>
               </form>
@@ -1552,12 +1555,12 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
             <form onSubmit={handleSaveSettings} className="space-y-6">
               <div className="bg-white border border-[var(--clinic-border)] rounded-lg p-6 space-y-5">
                 <h2 className="font-display text-lg font-semibold">
-                  Identidad del Centro Médico
+                  Identidad del negocio
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-medium mb-1">
-                      Nombre del centro médico
+                      Nombre del negocio
                     </label>
                     <input
                       type="text"
@@ -1687,14 +1690,34 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                 </div>
               </div>
 
+              {/* Tipo de negocio */}
+              <div className="bg-white border border-[var(--clinic-border)] rounded-lg p-6 space-y-3">
+                <div>
+                  <h2 className="font-display text-lg font-semibold">Tipo de negocio</h2>
+                  <p className="text-xs text-[var(--clinic-muted)] leading-relaxed">
+                    Cambia los textos del sitio, de los correos y de los mensajes de WhatsApp
+                    (por ejemplo: Paciente o Cliente, Especialidad o Servicio, Cita o Reserva).
+                  </p>
+                </div>
+                <select
+                  value={settingsForm.businessType || 'medical'}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, businessType: e.target.value })}
+                  className="w-full max-w-sm rounded-lg border border-[var(--clinic-border)] px-3 py-2 text-sm bg-white"
+                >
+                  {BUSINESS_TYPES.map((b) => (
+                    <option key={b.value} value={b.value}>{b.label}</option>
+                  ))}
+                </select>
+              </div>
+
               {/* Reservas sin pago */}
               <div className="bg-white border border-[var(--clinic-border)] rounded-lg p-6 space-y-3">
                 <div>
                   <h2 className="font-display text-lg font-semibold">Reservas sin pago</h2>
                   <p className="text-xs text-[var(--clinic-muted)] leading-relaxed">
-                    El paciente puede reservar sin pagar y enviar su comprobante después. Si no lo hace
+                    El {v.client.toLowerCase()} puede reservar sin pagar y enviar su comprobante después. Si no lo hace
                     dentro de este plazo, la reserva se cancela sola y el horario vuelve a quedar libre.
-                    Usa 0 para no cancelar automáticamente (solo tú podrás cancelarlas desde Citas).
+                    Usa 0 para no cancelar automáticamente (solo tú podrás cancelarlas desde {v.appointments}).
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -1896,7 +1919,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     </div>
                     <div>
                       <label className="block text-xs font-medium mb-1">
-                        Instrucciones mostradas al paciente
+                        Instrucciones mostradas al {v.client.toLowerCase()}
                       </label>
                       <textarea
                         rows={3}
@@ -1945,7 +1968,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                   {selectedAppointment.bookingCode}
                 </p>
                 <h3 className="font-display text-lg font-semibold">
-                  Validación de Comprobante y Cita
+                  Validación de Comprobante y {v.appointment}
                 </h3>
               </div>
               <button
@@ -1962,7 +1985,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
               {/* Comprobante subido por el paciente */}
               <div className="bg-[var(--clinic-surface)] border border-[var(--clinic-border)] rounded-lg p-3 flex flex-col items-center justify-center">
                 <p className="text-xs text-[var(--clinic-muted)] mb-2 self-start font-medium">
-                  Comprobante subido por el paciente
+                  Comprobante subido por el {v.client.toLowerCase()}
                 </p>
                 {selectedAppointment.receiptReference ? (
                   receiptLoading || !receiptData ? (
@@ -1978,7 +2001,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                   )
                 ) : (
                   <div className="w-full rounded border border-dashed border-[var(--clinic-border)] bg-white p-6 text-center text-xs text-[var(--clinic-muted)]">
-                    El paciente aún no envió su comprobante de pago.
+                    El {v.client.toLowerCase()} aún no envió su comprobante de pago.
                   </div>
                 )}
                 <div className="w-full mt-3 text-xs space-y-1">
@@ -2015,14 +2038,14 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     </span>
                   </div>
                   <div>
-                    <p className="text-xs text-[var(--clinic-muted)]">Paciente</p>
+                    <p className="text-xs text-[var(--clinic-muted)]">{v.client}</p>
                     <p className="font-semibold">{selectedAppointment.patientName}</p>
                     <p className="text-xs text-[var(--clinic-muted)]">
                       {selectedAppointment.patientEmail} · {selectedAppointment.patientPhone}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-[var(--clinic-muted)]">Especialidad y Turno</p>
+                    <p className="text-xs text-[var(--clinic-muted)]">{v.service} y Turno</p>
                     <p className="font-medium">{selectedAppointment.specialtyName}</p>
                     <p className="font-mono-tabular text-xs">
                       {selectedAppointment.appointmentDate} · {selectedAppointment.appointmentTime} (
@@ -2066,13 +2089,13 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                     </p>
                     <p className="text-xs text-amber-900 leading-relaxed">
                       {pendingConfirmationAction.mode === 'confirm_email' &&
-                        `${selectedAppointment.status === 'pending_payment' ? 'Se confirmará sin pago registrado (se cobrará en el consultorio) a' : 'Se aprobará el pago de'} ${selectedAppointment.patientName}, la cita ${selectedAppointment.bookingCode} quedará Confirmada y se enviará un correo automático de confirmación a ${selectedAppointment.patientEmail}.`}
+                        `${selectedAppointment.status === 'pending_payment' ? `Se confirmará sin pago registrado (se cobrará ${v.atPlace}) a` : 'Se aprobará el pago de'} ${selectedAppointment.patientName}, ${v.theAppointment} ${selectedAppointment.bookingCode} quedará Confirmada y se enviará un correo automático de confirmación a ${selectedAppointment.patientEmail}.`}
                       {pendingConfirmationAction.mode === 'confirm_only' &&
-                        `${selectedAppointment.status === 'pending_payment' ? 'Se confirmará sin pago registrado la cita' : 'Se validará el pago y la cita'} ${selectedAppointment.bookingCode} pasará a estado Confirmada sin enviar correo electrónico.`}
+                        `${selectedAppointment.status === 'pending_payment' ? `Se confirmará sin pago registrado ${v.theAppointment}` : `Se validará el pago y ${v.theAppointment}`} ${selectedAppointment.bookingCode} pasará a estado Confirmada sin enviar correo electrónico.`}
                       {pendingConfirmationAction.mode === 'cancel_email' &&
-                        `Se cancelará la cita ${selectedAppointment.bookingCode}, el horario quedará libre y se enviará una notificación a ${selectedAppointment.patientEmail}.`}
+                        `Se cancelará ${v.theAppointment} ${selectedAppointment.bookingCode}, el horario quedará libre y se enviará una notificación a ${selectedAppointment.patientEmail}.`}
                       {pendingConfirmationAction.mode === 'cancel_only' &&
-                        `Se cancelará la cita ${selectedAppointment.bookingCode} y el horario volverá a quedar disponible en el calendario.`}
+                        `Se cancelará ${v.theAppointment} ${selectedAppointment.bookingCode} y el horario volverá a quedar disponible en el calendario.`}
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -2109,14 +2132,14 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                           style={{ backgroundColor: 'var(--clinic-primary)' }}
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          <span>{selectedAppointment.status === 'pending_payment' ? 'Confirmar sin pago (se cobra en consultorio) y enviar correo' : 'Validar pago y enviar correo'}</span>
+                          <span>{selectedAppointment.status === 'pending_payment' ? `Confirmar sin pago (se cobra ${v.atPlace}) y enviar correo` : 'Validar pago y enviar correo'}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setPendingConfirmationAction({ mode: 'confirm_only' })}
                           className="w-full px-4 py-2 rounded-lg border border-[var(--clinic-border)] text-xs font-medium text-[var(--clinic-ink)] hover:bg-[var(--clinic-surface)]"
                         >
-                          {selectedAppointment.status === 'pending_payment' ? 'Confirmar sin pago, sin enviar correo' : 'Confirmar cita sin enviar correo'}
+                          {selectedAppointment.status === 'pending_payment' ? 'Confirmar sin pago, sin enviar correo' : `Confirmar ${ap} sin enviar correo`}
                         </button>
                       </>
                     )}
@@ -2135,7 +2158,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                       )}
 
                     {(() => {
-                      const waLink = buildWhatsappLink(selectedAppointment, settings?.clinicName || '');
+                      const waLink = buildWhatsappLink(selectedAppointment, settings?.clinicName || '', settings?.businessType);
                       return waLink ? (
                         <a
                           href={waLink}
@@ -2160,7 +2183,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                           className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50"
                         >
                           <XCircle className="w-4 h-4" />
-                          <span>{selectedAppointment.status === 'pending_payment' ? 'Cancelar reserva sin pago y liberar turno' : 'Cancelar cita y liberar turno'}</span>
+                          <span>{selectedAppointment.status === 'pending_payment' ? 'Cancelar reserva sin pago y liberar turno' : `Cancelar ${ap} y liberar turno`}</span>
                         </button>
                       </div>
                     )}

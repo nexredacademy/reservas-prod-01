@@ -1,0 +1,1 @@
+ALTER TABLE "clinic_settings" ADD COLUMN "business_type" text DEFAULT 'medical' NOT NULL;

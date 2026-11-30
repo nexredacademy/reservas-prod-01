@@ -1,3 +1,5 @@
+import { vocabFor } from './vocabulary';
+
 export function normalizeBoMobile(raw: string): string | null {
   let digits = raw.replace(/\D/g, '');
   if (digits.startsWith('00591')) digits = digits.slice(5);
@@ -16,24 +18,29 @@ interface WhatsappAppointment {
   appointmentTime: string;
 }
 
-export function buildWhatsappLink(appt: WhatsappAppointment, clinicName: string): string | null {
+export function buildWhatsappLink(
+  appt: WhatsappAppointment,
+  clinicName: string,
+  businessType?: string
+): string | null {
   const phone = normalizeBoMobile(appt.patientPhone);
   if (!phone) return null;
+  const v = vocabFor(businessType);
+  const ap = v.appointment.toLowerCase();
   const detail = `${appt.specialtyName}, ${appt.appointmentDate} a las ${appt.appointmentTime}`;
   const hello = `Hola ${appt.patientName}, `;
   let text: string;
   if (appt.status === 'confirmed') {
-    text = `${hello}tu cita ${appt.bookingCode} (${detail}) en ${clinicName} está confirmada.${appt.paymentVerified === false ? ' El pago se realiza en el consultorio.' : ''} ¡Te esperamos!`;
+    text = `${hello}tu ${ap} ${appt.bookingCode} (${detail}) en ${clinicName} está confirmada.${appt.paymentVerified === false ? ` El pago se realiza ${v.atPlace}.` : ''} ¡Te esperamos!`;
   } else if (appt.status === 'cancelled') {
-    text = `${hello}lamentamos informarte que tu cita ${appt.bookingCode} (${detail}) en ${clinicName} fue cancelada. Escríbenos si deseas reagendar.`;
+    text = `${hello}lamentamos informarte que tu ${ap} ${appt.bookingCode} (${detail}) en ${clinicName} fue cancelada. Escríbenos si deseas reagendar.`;
   } else if (appt.status === 'pending_payment') {
     text = `${hello}tu horario ${appt.bookingCode} (${detail}) en ${clinicName} está reservado. Para confirmarlo, realiza el pago y envíanos el comprobante.`;
   } else {
-    text = `${hello}recibimos tu comprobante de la cita ${appt.bookingCode} (${detail}) en ${clinicName} y lo estamos validando.`;
+    text = `${hello}recibimos tu comprobante de la ${ap} ${appt.bookingCode} (${detail}) en ${clinicName} y lo estamos validando.`;
   }
   return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 }
-
 
 interface ReminderInput {
   patientName: string;
@@ -49,9 +56,12 @@ interface ReminderInput {
   accountNumber: string;
   holdHours: number;
   hasReceipt: boolean;
+  businessType?: string;
 }
 
 export function buildBookingReminderText(i: ReminderInput): string {
+  const v = vocabFor(i.businessType);
+  const ap = v.appointment.toLowerCase();
   const lines = [
     `Hola ${i.patientName}, tu reserva en ${i.clinicName} quedó registrada.`,
     '',
@@ -71,8 +81,8 @@ export function buildBookingReminderText(i: ReminderInput): string {
       `Cuenta: ${i.accountNumber}`,
       i.holdHours > 0
         ? `Envía tu comprobante dentro de ${i.holdHours} horas para no perder tu horario.`
-        : 'Envía tu comprobante para confirmar tu cita.',
-      'Puedes enviarlo desde nuestro sitio, en "Consultar cita", con tu código y correo.'
+        : `Envía tu comprobante para confirmar tu ${ap}.`,
+      `Puedes enviarlo desde nuestro sitio, en "Consultar ${ap}", con tu código y correo.`
     );
   }
   return lines.join('\n');

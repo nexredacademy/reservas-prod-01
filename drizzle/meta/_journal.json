@@ -36,6 +36,13 @@
       "when": 1795844753880,
       "tag": "0004_flat_gressill",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796068968731,
+      "tag": "0005_bumpy_next_avengers",
+      "breakpoints": true
     }
   ]
 }

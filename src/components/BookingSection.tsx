@@ -13,6 +13,7 @@ import {
 import { ClinicSettings, Specialty, TimeSlot } from '../types/clinic';
 import { compressImageFileToDataUrl, DAY_LABELS, formatCurrency } from '../lib/imageUpload';
 import { buildBookingReminderText, whatsappLinkTo } from '../lib/whatsapp';
+import { vocabFor } from '../lib/vocabulary';
 import { SafeImage } from './SafeImage';
 
 interface BookingSectionProps {
@@ -59,6 +60,8 @@ export function BookingSection({
   selectedSpecialtyId,
   onSelectSpecialty,
 }: BookingSectionProps) {
+  const v = vocabFor(settings.businessType);
+  const ap = v.appointment.toLowerCase();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const today = useMemo(() => new Date(), []);
   const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/La_Paz' }).format(today), [today]);
@@ -230,7 +233,7 @@ export function BookingSection({
 
   const handleContinueToPatient = () => {
     if (!activeSpecialty || !selectedDate || !selectedTime) {
-      setFormError('Selecciona una especialidad, fecha y horario disponible para continuar.');
+      setFormError(`Selecciona ${v.aService}, fecha y horario disponible para continuar.`);
       return;
     }
     setFormError('');
@@ -325,7 +328,7 @@ export function BookingSection({
               Agenda en mantenimiento
             </h2>
             <p className="text-sm text-[var(--clinic-muted)]">
-              El consultorio aún está configurando sus especialidades y horarios disponibles.
+              Estamos configurando nuestros {v.services.toLowerCase()} y horarios disponibles.
             </p>
           </div>
         </div>
@@ -351,7 +354,7 @@ export function BookingSection({
           {step < 4 && (
             <div className="flex items-center gap-4 text-xs font-medium text-[var(--clinic-muted)] tabular-nums">
               <span className={step === 1 ? 'text-[var(--clinic-primary)] font-semibold' : ''}>
-                01. Especialidad y horario
+                01. {v.service} y horario
               </span>
               <span aria-hidden="true">/</span>
               <span className={step === 2 ? 'text-[var(--clinic-primary)] font-semibold' : ''}>
@@ -379,7 +382,7 @@ export function BookingSection({
             {/* Selector de especialidad */}
             <div className="lg:col-span-4 space-y-3">
               <h3 className="text-sm font-semibold text-[var(--clinic-ink)] mb-3">
-                Elige una especialidad
+                Elige {v.aService}
               </h3>
               {specialties.map((spec) => {
                 const isSelected = activeSpecialty?.id === spec.id;
@@ -629,7 +632,7 @@ export function BookingSection({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label className="block text-sm font-medium mb-1.5" htmlFor="patient-name">
-                  Nombre completo del paciente
+                  Nombre completo del {v.client.toLowerCase()}
                 </label>
                 <input
                   id="patient-name"
@@ -734,7 +737,7 @@ export function BookingSection({
               {/* Columna izquierda: QR + Datos bancarios */}
               <div className="lg:col-span-5 bg-[var(--clinic-surface)] border border-[var(--clinic-border)] rounded-lg p-6 flex flex-col items-center text-center">
                 <p className="text-xs font-medium uppercase tracking-wider text-[var(--clinic-muted)] mb-3">
-                  Código QR del consultorio
+                  Código QR de pago
                 </p>
                 <div className="bg-white p-3 rounded-lg border border-[var(--clinic-border)] mb-4">
                   <SafeImage
@@ -928,7 +931,7 @@ export function BookingSection({
                 <p className="text-sm text-[var(--clinic-muted)] leading-relaxed">
                   Tu horario quedó reservado. <strong className="text-[var(--clinic-ink)]">Guarda tu código</strong>{' '}
                   (<span className="font-mono-tabular">{createdBooking.bookingCode}</span>): con él y tu correo
-                  puedes consultar el estado de tu cita y enviar tu comprobante de pago desde la sección de
+                  puedes consultar el estado de tu {ap} y enviar tu comprobante de pago desde la sección de
                   consulta de esta página.
                   {settings.unpaidHoldHours > 0 && (
                     <>
@@ -955,7 +958,7 @@ export function BookingSection({
 
             <div className="border-t border-b border-[var(--clinic-border)] py-4 space-y-2 text-sm mb-6">
               <div className="flex justify-between">
-                <span className="text-[var(--clinic-muted)]">Especialidad</span>
+                <span className="text-[var(--clinic-muted)]">{v.service}</span>
                 <span className="font-medium">{createdBooking.specialtyName}</span>
               </div>
               <div className="flex justify-between">
@@ -965,7 +968,7 @@ export function BookingSection({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[var(--clinic-muted)]">Paciente</span>
+                <span className="text-[var(--clinic-muted)]">{v.client}</span>
                 <span className="font-medium">{createdBooking.patientName}</span>
               </div>
               <div className="flex justify-between">
@@ -990,6 +993,7 @@ export function BookingSection({
                 accountHolder: settings.paymentAccountHolder,
                 accountNumber: settings.paymentAccountNumber,
                 holdHours: settings.unpaidHoldHours,
+                businessType: settings.businessType,
                 hasReceipt: Boolean(createdBooking.receiptReference),
               });
               const toMe = whatsappLinkTo(patientPhone, reminder);
@@ -1016,7 +1020,7 @@ export function BookingSection({
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[var(--clinic-border)] text-xs font-medium text-[var(--clinic-ink)] hover:bg-[var(--clinic-surface)]"
                     >
-                      Escribir a la clínica por WhatsApp
+                      Escribir por WhatsApp
                     </a>
                   )}
                 </div>

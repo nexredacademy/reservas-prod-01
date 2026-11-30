@@ -46,6 +46,7 @@ export const clinicSettings = pgTable('clinic_settings', {
   heroImageUrl: text('hero_image_url').notNull(),
   logoUrl: text('logo_url').notNull().default(''),
   unpaidHoldHours: integer('unpaid_hold_hours').notNull().default(24),
+  businessType: text('business_type').notNull().default('medical'),
   paymentQrImage: text('payment_qr_image').notNull().default(''),
   paymentBankName: text('payment_bank_name').notNull().default(''),
   paymentAccountHolder: text('payment_account_holder').notNull().default(''),

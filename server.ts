@@ -19,6 +19,7 @@ import { ensureInitialSeed } from './src/db/seed.ts';
 import { AuthRequest, requireAdmin } from './src/middleware/auth.ts';
 import { generateTimeSlotsForDate, validateScheduleJson } from './src/lib/schedule.ts';
 import { isMailConfigured, sendBookingReceivedEmail, sendClinicNotificationEmail } from './src/lib/mail.ts';
+import { isBusinessType } from './src/lib/vocabulary.ts';
 import { clinicNow } from './src/lib/time.ts';
 import {
   isValidDateString,
@@ -137,7 +138,7 @@ app.get('/api/public/landing', async (_req, res) => {
     });
   } catch (error) {
     console.error('Error loading landing data:', error);
-    res.status(500).json({ error: 'No se pudo cargar la información del centro médico.' });
+    res.status(500).json({ error: 'No se pudo cargar la información del sitio.' });
   }
 });
 
@@ -149,7 +150,7 @@ app.get('/api/public/availability', async (req, res) => {
     const date = req.query.date;
 
     if (!Number.isInteger(specialtyId) || specialtyId <= 0) {
-      return res.status(400).json({ error: 'Especialidad inválida.' });
+      return res.status(400).json({ error: 'Selección inválida.' });
     }
     if (!isValidDateString(date)) {
       return res.status(400).json({ error: 'Fecha inválida. Usa formato YYYY-MM-DD.' });
@@ -162,7 +163,7 @@ app.get('/api/public/availability', async (req, res) => {
       .limit(1);
 
     if (specRows.length === 0) {
-      return res.status(404).json({ error: 'Especialidad no encontrada o inactiva.' });
+      return res.status(404).json({ error: 'La opción seleccionada no existe o está inactiva.' });
     }
 
     const spec = specRows[0];
@@ -228,7 +229,7 @@ app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
     const receiptBank = sanitizeText(body.receiptBank, 100);
 
     if (!Number.isInteger(specialtyId) || specialtyId <= 0) {
-      return res.status(400).json({ error: 'Selecciona una especialidad válida.' });
+      return res.status(400).json({ error: 'Selecciona una opción de la lista.' });
     }
     if (!isValidDateString(appointmentDate)) {
       return res.status(400).json({ error: 'Selecciona una fecha válida.' });
@@ -354,6 +355,7 @@ app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
           const st = (await db.select().from(clinicSettings).limit(1))[0];
           await sendBookingReceivedEmail({
             clinicName: st?.clinicName || 'Centro Médico',
+            businessType: st?.businessType,
             clinicAddress: st?.address || '',
             clinicPhone: st?.phone || '',
             primaryColor: st?.primaryColor || '#1F5E5B',
@@ -381,14 +383,14 @@ app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : '';
     if (msg === 'SPECIALTY_NOT_FOUND') {
-      return res.status(404).json({ error: 'La especialidad seleccionada no está disponible.' });
+      return res.status(404).json({ error: 'La opción seleccionada no está disponible.' });
     }
     if (msg === 'INVALID_SLOT') {
       return res.status(400).json({ error: 'El horario elegido no corresponde a la agenda configurada.' });
     }
     if (msg === 'SLOT_TAKEN') {
       return res.status(409).json({
-        error: 'Ese horario acaba de ser reservado por otro paciente. Selecciona otra hora disponible.',
+        error: 'Ese horario acaba de ser reservado por otra persona. Selecciona otra hora disponible.',
       });
     }
     console.error('Error creating appointment:', error);
@@ -604,6 +606,7 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
     const unpaidHoldHours = Number.isFinite(holdRaw)
       ? Math.max(0, Math.min(720, Math.round(holdRaw)))
       : 24;
+    const bt = isBusinessType(body.businessType) ? body.businessType : undefined;
 
     if (clinicName.length < 2 || description.length < 10) {
       return res.status(400).json({ error: 'El nombre y descripción del centro son obligatorios.' });
@@ -678,6 +681,7 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
           paymentAccountNumber,
           paymentInstructions,
           unpaidHoldHours,
+          businessType: bt ?? 'medical',
         })
         .returning();
       return res.json({ settings: inserted[0] });
@@ -703,6 +707,7 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
         paymentAccountNumber,
         paymentInstructions,
         unpaidHoldHours,
+        ...(bt ? { businessType: bt } : {}),
         updatedAt: new Date(),
       })
       .where(eq(clinicSettings.id, existing[0].id))
@@ -1034,6 +1039,7 @@ app.post('/api/admin/appointments/:id/confirm', requireAdmin, async (req: AuthRe
       try {
         await sendClinicNotificationEmail({
           clinicName: settings?.clinicName || 'Centro Médico',
+          businessType: settings?.businessType,
           clinicAddress: settings?.address || '',
           clinicPhone: settings?.phone || '',
           patientName: appt.patientName,
@@ -1116,6 +1122,7 @@ app.post('/api/admin/appointments/:id/cancel', requireAdmin, async (req: AuthReq
       try {
         await sendClinicNotificationEmail({
           clinicName: settings?.clinicName || 'Centro Médico',
+          businessType: settings?.businessType,
           clinicAddress: settings?.address || '',
           clinicPhone: settings?.phone || '',
           patientName: appt.patientName,

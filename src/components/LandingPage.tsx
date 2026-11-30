@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useState } from 'react';
 import { ArrowRight, CalendarCheck, MapPin, Menu, Phone, Search, X } from 'lucide-react';
 import { ClinicSettings, Doctor, GalleryItem, Specialty } from '../types/clinic';
+import { vocabFor } from '../lib/vocabulary';
 import { compressImageFileToDataUrl, DAY_LABELS, formatCurrency } from '../lib/imageUpload';
 import { BookingSection } from './BookingSection';
 import { SafeImage } from './SafeImage';
@@ -162,11 +163,14 @@ export function LandingPage({
       }
       setLookupResult(data.appointment);
     } catch (err) {
-      setLookupError(err instanceof Error ? err.message : 'Error al consultar la cita.');
+      setLookupError(err instanceof Error ? err.message : `Error al consultar la ${ap}.`);
     } finally {
       setLookupLoading(false);
     }
   };
+
+  const v = vocabFor(settings.businessType);
+  const ap = v.appointment.toLowerCase();
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -190,13 +194,13 @@ export function LandingPage({
               href="#especialidades"
               className="hover:text-[var(--clinic-ink)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Especialidades
+              {v.services}
             </a>
             <a
               href="#doctores"
               className="hover:text-[var(--clinic-ink)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Doctores
+              {v.professionals}
             </a>
             <a
               href="#galeria"
@@ -208,7 +212,7 @@ export function LandingPage({
               href="#mi-cita"
               className="hover:text-[var(--clinic-ink)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Mi cita
+              Mi {ap}
             </a>
             <button
               type="button"
@@ -226,7 +230,7 @@ export function LandingPage({
               className="px-4 py-2 rounded-lg text-xs md:text-sm font-medium text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0"
               style={{ backgroundColor: 'var(--clinic-primary)' }}
             >
-              Agendar cita
+              Agendar {ap}
             </a>
             <button
               type="button"
@@ -242,16 +246,16 @@ export function LandingPage({
         {mobileMenuOpen && (
           <div className="md:hidden border-t border-[var(--clinic-border)] bg-white px-6 py-4 flex flex-col gap-3 text-sm font-medium">
             <a href="#especialidades" onClick={() => setMobileMenuOpen(false)}>
-              Especialidades
+              {v.services}
             </a>
             <a href="#doctores" onClick={() => setMobileMenuOpen(false)}>
-              Doctores
+              {v.professionals}
             </a>
             <a href="#galeria" onClick={() => setMobileMenuOpen(false)}>
               Galería
             </a>
             <a href="#mi-cita" onClick={() => setMobileMenuOpen(false)}>
-              Consultar mi cita
+              Consultar mi {ap}
             </a>
             <button
               type="button"
@@ -274,7 +278,7 @@ export function LandingPage({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
               <div className="lg:col-span-6 flex flex-col justify-center py-2">
                 <p className="text-xs font-medium tracking-wider uppercase text-[var(--clinic-accent)] mb-3">
-                  Atención médica personalizada
+                  {v.badge}
                 </p>
                 <h1
                   className="font-display font-semibold tracking-tight text-[var(--clinic-ink)] mb-5"
@@ -303,7 +307,7 @@ export function LandingPage({
                     href="#especialidades"
                     className="inline-flex items-center px-4 py-3 text-sm font-medium text-[var(--clinic-ink)] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
                   >
-                    Ver especialidades y horarios
+                    Ver {v.services.toLowerCase()} y horarios
                   </a>
                 </div>
               </div>
@@ -323,15 +327,15 @@ export function LandingPage({
             {/* Franja informativa de 4 columnas debajo del Hero */}
             <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-[var(--clinic-border)] bg-white rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-[var(--clinic-border)]">
               <div className="p-5">
-                <p className="text-xs text-[var(--clinic-muted)] mb-1">Especialidades activas</p>
+                <p className="text-xs text-[var(--clinic-muted)] mb-1">{v.services} activos</p>
                 <p className="font-mono-tabular text-lg font-semibold text-[var(--clinic-ink)]">
-                  {specialties.length} áreas médicas
+                  {specialties.length} {v.services.toLowerCase()}
                 </p>
               </div>
               <div className="p-5">
-                <p className="text-xs text-[var(--clinic-muted)] mb-1">Equipo médico</p>
+                <p className="text-xs text-[var(--clinic-muted)] mb-1">{v.professionals}</p>
                 <p className="font-mono-tabular text-lg font-semibold text-[var(--clinic-ink)]">
-                  {doctors.length} especialistas
+                  {doctors.length} {v.professionals.toLowerCase()}
                 </p>
               </div>
               <div className="p-5">
@@ -362,11 +366,11 @@ export function LandingPage({
                   className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-[var(--clinic-ink)]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Especialidades y horarios de atención
+                  {v.services} y horarios de atención
                 </h2>
               </div>
               <p className="text-sm text-[var(--clinic-muted)] max-w-md">
-                Selecciona el área médica que necesitas para consultar sus horarios disponibles en tiempo real y apartar tu cita.
+                Selecciona {v.theService} que necesitas para consultar sus horarios disponibles en tiempo real y apartar tu {ap}.
               </p>
             </div>
 
@@ -417,7 +421,7 @@ export function LandingPage({
           <div className="max-w-6xl mx-auto px-6">
             <div className="mb-12">
               <p className="text-xs font-medium tracking-wider uppercase text-[var(--clinic-accent)] mb-2">
-                Cuerpo médico
+                {v.professionals}
               </p>
               <h2
                 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-[var(--clinic-ink)]"
@@ -429,7 +433,7 @@ export function LandingPage({
 
             {doctors.length === 0 ? (
               <p className="text-sm text-[var(--clinic-muted)]">
-                Próximamente publicaremos el directorio médico del centro.
+                Próximamente publicaremos nuestro equipo.
               </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -486,7 +490,7 @@ export function LandingPage({
                 </h2>
               </div>
               <p className="text-sm text-[var(--clinic-muted)] max-w-md">
-                Conoce nuestras salas de espera, consultorios privados y áreas de diagnóstico.
+                {v.gallery}
               </p>
             </div>
 
@@ -548,7 +552,7 @@ export function LandingPage({
                 Seguimiento de reserva
               </p>
               <h2 className="font-display text-2xl md:text-3xl font-semibold text-[var(--clinic-ink)]">
-                Consulta el estado de tu cita
+                Consulta el estado de tu {ap}
               </h2>
               <p className="text-sm text-[var(--clinic-muted)] mt-2">
                 Ingresa el código recibido al completar tu reserva y tu correo electrónico.
@@ -625,7 +629,7 @@ export function LandingPage({
                   >
                     <div>
                       <p className="text-sm font-semibold text-[var(--clinic-ink)] mb-1">
-                        Completa tu pago para confirmar la cita
+                        Completa tu pago para confirmar la {ap}
                       </p>
                       <p className="text-xs text-[var(--clinic-muted)] leading-relaxed">
                         {settings.paymentInstructions}
@@ -749,7 +753,7 @@ export function LandingPage({
 
           <div className="flex items-center gap-6 text-xs text-[var(--clinic-muted)]">
             <a href="#reservar" className="hover:text-[var(--clinic-ink)] hover:underline">
-              Agendar cita
+              Agendar {ap}
             </a>
             <button
               type="button"

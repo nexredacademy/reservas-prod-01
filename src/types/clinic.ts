@@ -20,6 +20,7 @@ export interface ClinicSettings {
   heroImageUrl: string;
   logoUrl: string;
   unpaidHoldHours: number;
+  businessType: string;
   paymentQrImage: string;
   paymentBankName: string;
   paymentAccountHolder: string;
