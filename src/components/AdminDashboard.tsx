@@ -140,6 +140,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
     name: '',
     description: '',
     durationMinutes: 30,
+    capacity: 1,
     priceDollars: '45.00',
     isActive: true,
     scheduleJson: DEFAULT_SCHEDULE,
@@ -351,6 +352,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
       name: '',
       description: '',
       durationMinutes: 30,
+      capacity: 1,
       priceDollars: '45.00',
       isActive: true,
       scheduleJson: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)),
@@ -363,6 +365,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
       name: spec.name,
       description: spec.description,
       durationMinutes: spec.durationMinutes,
+      capacity: spec.capacity ?? 1,
       priceDollars: (spec.priceCents / 100).toFixed(2),
       isActive: spec.isActive,
       scheduleJson: JSON.parse(JSON.stringify(spec.scheduleJson || DEFAULT_SCHEDULE)),
@@ -379,6 +382,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
         name: specForm.name,
         description: specForm.description,
         durationMinutes: Number(specForm.durationMinutes),
+        capacity: Math.max(1, Math.min(50, Number(specForm.capacity) || 1)),
         priceCents,
         currency: 'BOB',
         isActive: specForm.isActive,
@@ -1166,6 +1170,23 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                         </option>
                       ))}
                     </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Atenciones simultáneas
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      step={1}
+                      value={specForm.capacity}
+                      onChange={(e) => setSpecForm({ ...specForm, capacity: Number(e.target.value) })}
+                      className="w-full rounded-lg border border-[var(--clinic-border)] px-3 py-2 text-sm font-mono-tabular"
+                    />
+                    <p className="text-[11px] text-[var(--clinic-muted)] mt-1">
+                      Cuántos {v.professionals.toLowerCase()} atienden a la vez este servicio. Usa 1 si es uno solo.
+                    </p>
                   </div>
                   <div>
                     <label className="block text-xs font-medium mb-1">Tarifa (Bs)</label>

@@ -60,6 +60,7 @@ export const specialties = pgTable('specialties', {
   name: text('name').notNull(),
   description: text('description').notNull(),
   durationMinutes: integer('duration_minutes').notNull().default(30),
+  capacity: integer('capacity').notNull().default(1),
   priceCents: integer('price_cents').notNull().default(15000),
   currency: text('currency').notNull().default('BOB'),
   scheduleJson: jsonb('schedule_json').$type<SpecialtySchedule>().notNull(),
@@ -104,6 +105,7 @@ export const appointments = pgTable(
     specialtyName: text('specialty_name').notNull(),
     appointmentDate: text('appointment_date').notNull(), // YYYY-MM-DD
     appointmentTime: text('appointment_time').notNull(), // HH:mm
+    slotNo: integer('slot_no').notNull().default(1), // hueco dentro del cupo del servicio
     durationMinutes: integer('duration_minutes').notNull(),
     priceCents: integer('price_cents').notNull(),
     patientName: text('patient_name').notNull(),
@@ -123,9 +125,9 @@ export const appointments = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    // Un horario solo puede tener una cita activa (pendiente o confirmada).
+    // Cada hueco (slot_no) de un horario solo puede tener una cita activa; el cupo lo fija specialties.capacity.
     uniqueIndex('appointments_active_slot_uq')
-      .on(t.specialtyId, t.appointmentDate, t.appointmentTime)
+      .on(t.specialtyId, t.appointmentDate, t.appointmentTime, t.slotNo)
       .where(sql`${t.status} <> 'cancelled'`),
     index('appointments_date_idx').on(t.appointmentDate),
     index('appointments_created_idx').on(t.createdAt),

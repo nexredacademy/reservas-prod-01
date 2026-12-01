@@ -33,6 +33,7 @@ export interface Specialty {
   name: string;
   description: string;
   durationMinutes: number;
+  capacity: number;
   priceCents: number;
   currency: string;
   scheduleJson: SpecialtySchedule;
@@ -94,6 +95,7 @@ export interface TimeSlot {
   time: string;
   available: boolean;
   reason: 'occupied' | 'past' | null;
+  remaining?: number;
 }
 
 export interface AdminUser {

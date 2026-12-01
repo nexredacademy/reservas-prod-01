@@ -142,6 +142,13 @@ app.get('/api/public/landing', async (_req, res) => {
   }
 });
 
+function isSlotConflict(err: unknown): boolean {
+  const e = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+  const code = e?.code ?? e?.cause?.code;
+  const constraint = e?.constraint ?? e?.cause?.constraint;
+  return code === '23505' && constraint === 'appointments_active_slot_uq';
+}
+
 app.get('/api/public/availability', async (req, res) => {
   try {
     await ensureInitialSeed();
@@ -184,16 +191,20 @@ app.get('/api/public/availability', async (req, res) => {
         )
       );
 
-    const occupiedSet = new Set(bookedRows.map((row) => row.appointmentTime));
+    const bookedCount = new Map<string, number>();
+    for (const row of bookedRows) {
+      bookedCount.set(row.appointmentTime, (bookedCount.get(row.appointmentTime) || 0) + 1);
+    }
 
     const { date: todayStr, time: currentHHMM } = clinicNow();
 
     const slots = allSlots.map((time) => {
       const isPastToday = date === todayStr && time <= currentHHMM;
-      const isOccupied = occupiedSet.has(time);
+      const isOccupied = (bookedCount.get(time) || 0) >= spec.capacity;
       return {
         time,
         available: !isOccupied && !isPastToday,
+        remaining: Math.max(0, spec.capacity - (bookedCount.get(time) || 0)),
         reason: isOccupied ? 'occupied' : isPastToday ? 'past' : null,
       };
     });
@@ -268,7 +279,7 @@ app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
       return res.status(400).json({ error: 'No es posible reservar fechas u horarios pasados.' });
     }
 
-    const created = await db.transaction(async (tx) => {
+    const createBooking = () => db.transaction(async (tx) => {
       const specRows = await tx
         .select()
         .from(specialties)
@@ -290,8 +301,8 @@ app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
         throw new Error('INVALID_SLOT');
       }
 
-      const conflict = await tx
-        .select({ id: appointments.id })
+      const taken = await tx
+        .select({ slotNo: appointments.slotNo })
         .from(appointments)
         .where(
           and(
@@ -300,12 +311,14 @@ app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
             eq(appointments.appointmentTime, appointmentTime),
             ne(appointments.status, 'cancelled')
           )
-        )
-        .limit(1);
+        );
 
-      if (conflict.length > 0) {
+      if (taken.length >= spec.capacity) {
         throw new Error('SLOT_TAKEN');
       }
+      const usedSlots = new Set(taken.map((r) => r.slotNo));
+      let slotNo = 1;
+      while (usedSlots.has(slotNo)) slotNo++;
 
       const bookingCode = generateBookingCode();
       const inserted = await tx
@@ -316,6 +329,7 @@ app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
           specialtyName: spec.name,
           appointmentDate,
           appointmentTime,
+          slotNo,
           durationMinutes: spec.durationMinutes,
           priceCents: spec.priceCents,
           patientName,
@@ -347,6 +361,18 @@ app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
 
       return inserted[0];
     });
+
+    // Si dos personas toman el mismo hueco a la vez, la base rechaza a una y se reintenta con el siguiente.
+    let created: Awaited<ReturnType<typeof createBooking>>;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        created = await createBooking();
+        break;
+      } catch (e) {
+        if (isSlotConflict(e) && attempt < 3) continue;
+        throw e;
+      }
+    }
 
     // Correo automático con el código y el recordatorio de pago (no bloquea la respuesta).
     if (isMailConfigured()) {
@@ -388,7 +414,7 @@ app.post('/api/public/appointments', bookingLimiter, async (req, res) => {
     if (msg === 'INVALID_SLOT') {
       return res.status(400).json({ error: 'El horario elegido no corresponde a la agenda configurada.' });
     }
-    if (msg === 'SLOT_TAKEN') {
+    if (msg === 'SLOT_TAKEN' || isSlotConflict(error)) {
       return res.status(409).json({
         error: 'Ese horario acaba de ser reservado por otra persona. Selecciona otra hora disponible.',
       });
@@ -731,10 +757,11 @@ app.post('/api/admin/specialties', requireAdmin, async (req: AuthRequest, res) =
     const currency = sanitizeText(body.currency || 'BOB', 10) || 'BOB';
     const isActive = body.isActive !== false;
     const sortOrder = Number(body.sortOrder) || 0;
+    const capacity = Math.max(1, Math.min(50, Math.round(Number(body.capacity)) || 1));
     const scheduleJson = validateScheduleJson(body.scheduleJson);
 
     if (name.length < 2) {
-      return res.status(400).json({ error: 'Ingresa el nombre de la especialidad.' });
+      return res.status(400).json({ error: 'Ingresa el nombre.' });
     }
     if (!scheduleJson) {
       return res.status(400).json({
@@ -748,6 +775,7 @@ app.post('/api/admin/specialties', requireAdmin, async (req: AuthRequest, res) =
         name,
         description,
         durationMinutes: Math.max(10, Math.min(240, durationMinutes)),
+        capacity,
         priceCents,
         currency,
         scheduleJson,
@@ -759,7 +787,7 @@ app.post('/api/admin/specialties', requireAdmin, async (req: AuthRequest, res) =
     res.status(201).json({ specialty: inserted[0] });
   } catch (error) {
     console.error('Error creating specialty:', error);
-    res.status(500).json({ error: 'No se pudo crear la especialidad.' });
+    res.status(500).json({ error: 'No se pudo crear el registro.' });
   }
 });
 
@@ -767,7 +795,7 @@ app.put('/api/admin/specialties/:id', requireAdmin, async (req: AuthRequest, res
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ error: 'ID de especialidad inválido.' });
+      return res.status(400).json({ error: 'ID inválido.' });
     }
 
     const body = req.body || {};
@@ -778,10 +806,11 @@ app.put('/api/admin/specialties/:id', requireAdmin, async (req: AuthRequest, res
     const currency = sanitizeText(body.currency || 'BOB', 10) || 'BOB';
     const isActive = body.isActive !== false;
     const sortOrder = Number(body.sortOrder) || 0;
+    const capacity = Math.max(1, Math.min(50, Math.round(Number(body.capacity)) || 1));
     const scheduleJson = validateScheduleJson(body.scheduleJson);
 
     if (name.length < 2) {
-      return res.status(400).json({ error: 'Ingresa el nombre de la especialidad.' });
+      return res.status(400).json({ error: 'Ingresa el nombre.' });
     }
     if (!scheduleJson) {
       return res.status(400).json({
@@ -795,6 +824,7 @@ app.put('/api/admin/specialties/:id', requireAdmin, async (req: AuthRequest, res
         name,
         description,
         durationMinutes: Math.max(10, Math.min(240, durationMinutes)),
+        capacity,
         priceCents,
         currency,
         scheduleJson,
@@ -805,13 +835,13 @@ app.put('/api/admin/specialties/:id', requireAdmin, async (req: AuthRequest, res
       .returning();
 
     if (updated.length === 0) {
-      return res.status(404).json({ error: 'Especialidad no encontrada.' });
+      return res.status(404).json({ error: 'Registro no encontrado.' });
     }
 
     res.json({ specialty: updated[0] });
   } catch (error) {
     console.error('Error updating specialty:', error);
-    res.status(500).json({ error: 'No se pudo actualizar la especialidad.' });
+    res.status(500).json({ error: 'No se pudo actualizar el registro.' });
   }
 });
 
@@ -838,7 +868,7 @@ app.delete('/api/admin/specialties/:id', requireAdmin, async (req: AuthRequest, 
         deleted: false,
         deactivated: true,
         specialty: deactivated[0],
-        message: 'La especialidad tiene citas registradas, por lo que fue marcada como inactiva.',
+        message: 'Tiene reservas registradas, por lo que se desactivó en lugar de eliminarse.',
       });
     }
 
@@ -846,7 +876,7 @@ app.delete('/api/admin/specialties/:id', requireAdmin, async (req: AuthRequest, 
     res.json({ deleted: true });
   } catch (error) {
     console.error('Error deleting specialty:', error);
-    res.status(500).json({ error: 'No se pudo eliminar la especialidad.' });
+    res.status(500).json({ error: 'No se pudo eliminar el registro.' });
   }
 });
 
@@ -865,7 +895,7 @@ app.post('/api/admin/doctors', requireAdmin, async (req: AuthRequest, res) => {
     const isActive = body.isActive !== false;
 
     if (name.length < 2 || title.length < 2 || specialtyName.length < 2) {
-      return res.status(400).json({ error: 'Nombre, cargo y especialidad del doctor son obligatorios.' });
+      return res.status(400).json({ error: 'Nombre, cargo y servicio son obligatorios.' });
     }
     if (!isValidImageInput(photoUrl, false)) {
       return res.status(400).json({ error: 'Proporciona una fotografía válida (PNG, JPG o WEBP).' });
@@ -897,7 +927,7 @@ app.put('/api/admin/doctors/:id', requireAdmin, async (req: AuthRequest, res) =>
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ error: 'ID de doctor inválido.' });
+      return res.status(400).json({ error: 'ID inválido.' });
     }
     const body = req.body || {};
     const name = sanitizeText(body.name, 120);
@@ -914,7 +944,7 @@ app.put('/api/admin/doctors/:id', requireAdmin, async (req: AuthRequest, res) =>
       return res.status(400).json({ error: 'Nombre y cargo son obligatorios.' });
     }
     if (!isValidImageInput(photoUrl, false)) {
-      return res.status(400).json({ error: 'La fotografía del doctor no es válida.' });
+      return res.status(400).json({ error: 'La fotografía no es válida.' });
     }
 
     const updated = await db
@@ -934,13 +964,13 @@ app.put('/api/admin/doctors/:id', requireAdmin, async (req: AuthRequest, res) =>
       .returning();
 
     if (updated.length === 0) {
-      return res.status(404).json({ error: 'Doctor no encontrado.' });
+      return res.status(404).json({ error: 'Perfil no encontrado.' });
     }
 
     res.json({ doctor: updated[0] });
   } catch (error) {
     console.error('Error updating doctor:', error);
-    res.status(500).json({ error: 'No se pudo actualizar el perfil médico.' });
+    res.status(500).json({ error: 'No se pudo actualizar el perfil.' });
   }
 });
 
