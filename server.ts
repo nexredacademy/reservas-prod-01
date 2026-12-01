@@ -109,6 +109,65 @@ function generateBookingCode(): string {
 // PUBLIC ROUTES
 // ---------------------------------------------------------------------------
 
+// ---- Imágenes servidas aparte, con caché (antes viajaban en base64 dentro del JSON de la landing) ----
+function mediaVersion(value: string): string {
+  return crypto.createHash('sha1').update(value).digest('hex').slice(0, 10);
+}
+
+function mediaUrl(kind: string, id: number, value: string): string {
+  return value.startsWith('data:') ? `/api/public/media/${kind}/${id}?v=${mediaVersion(value)}` : value;
+}
+
+async function loadMediaValue(kind: string, id: number): Promise<string> {
+  switch (kind) {
+    case 'hero': {
+      const r = await db.select({ v: clinicSettings.heroImageUrl }).from(clinicSettings).where(eq(clinicSettings.id, id)).limit(1);
+      return r[0]?.v || '';
+    }
+    case 'logo': {
+      const r = await db.select({ v: clinicSettings.logoUrl }).from(clinicSettings).where(eq(clinicSettings.id, id)).limit(1);
+      return r[0]?.v || '';
+    }
+    case 'qr': {
+      const r = await db.select({ v: clinicSettings.paymentQrImage }).from(clinicSettings).where(eq(clinicSettings.id, id)).limit(1);
+      return r[0]?.v || '';
+    }
+    case 'doctor': {
+      const r = await db.select({ v: doctors.photoUrl }).from(doctors).where(and(eq(doctors.id, id), eq(doctors.isActive, true))).limit(1);
+      return r[0]?.v || '';
+    }
+    case 'gallery': {
+      const r = await db.select({ v: galleryItems.imageUrl }).from(galleryItems).where(eq(galleryItems.id, id)).limit(1);
+      return r[0]?.v || '';
+    }
+    default:
+      return '';
+  }
+}
+
+app.get('/api/public/media/:kind/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).end();
+    const value = await loadMediaValue(String(req.params.kind), id);
+    const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(value);
+    if (!m) return res.status(404).end();
+    const etag = `"${mediaVersion(value)}"`;
+    if (req.headers['if-none-match'] === etag) return res.status(304).end();
+    res.set({
+      'Content-Type': m[1],
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      ETag: etag,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    });
+    res.send(Buffer.from(m[2].replace(/\s/g, ''), 'base64'));
+  } catch (error) {
+    console.error('Error sirviendo imagen:', error);
+    res.status(500).end();
+  }
+});
+
 app.get('/api/public/landing', async (_req, res) => {
   try {
     await ensureInitialSeed();
@@ -130,11 +189,20 @@ app.get('/api/public/landing', async (_req, res) => {
         .orderBy(asc(galleryItems.sortOrder), asc(galleryItems.id)),
     ]);
 
+    const st = settingsRows[0];
+    res.set('Cache-Control', 'no-cache');
     res.json({
-      settings: settingsRows[0] || null,
+      settings: st
+        ? {
+            ...st,
+            heroImageUrl: mediaUrl('hero', st.id, st.heroImageUrl),
+            logoUrl: mediaUrl('logo', st.id, st.logoUrl),
+            paymentQrImage: mediaUrl('qr', st.id, st.paymentQrImage),
+          }
+        : null,
       specialties: specialtyRows,
-      doctors: doctorRows,
-      gallery: galleryRows,
+      doctors: doctorRows.map((d) => ({ ...d, photoUrl: mediaUrl('doctor', d.id, d.photoUrl) })),
+      gallery: galleryRows.map((g) => ({ ...g, imageUrl: mediaUrl('gallery', g.id, g.imageUrl) })),
     });
   } catch (error) {
     console.error('Error loading landing data:', error);
