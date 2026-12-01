@@ -624,7 +624,7 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
     const file = e.target.files?.[0];
     if (!file || !settingsForm) return;
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 600, 0.9);
+      const dataUrl = await compressImageFileToDataUrl(file, 400, 0.9, true);
       setSettingsForm({ ...settingsForm, logoUrl: dataUrl });
     } catch (err) {
       setBannerMessage({

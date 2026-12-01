@@ -1,7 +1,8 @@
 export async function compressImageFileToDataUrl(
   file: File,
   maxDimension = 1400,
-  quality = 0.84
+  quality = 0.84,
+  preferWebp = false
 ): Promise<string> {
   const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
   if (!allowedTypes.includes(file.type)) {
@@ -41,7 +42,8 @@ export async function compressImageFileToDataUrl(
         ctx.drawImage(img, 0, 0, width, height);
 
         const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        const dataUrl = canvas.toDataURL(outputType, quality);
+        let dataUrl = canvas.toDataURL(outputType, quality);
+        if (preferWebp && outputType === 'image/png') { const w = canvas.toDataURL('image/webp', quality); if (w.startsWith('data:image/webp')) dataUrl = w; }
 
         if (dataUrl.length > 3_000_000) {
           const fallbackJpeg = canvas.toDataURL('image/jpeg', 0.72);
