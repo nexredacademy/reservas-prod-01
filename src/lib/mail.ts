@@ -22,30 +22,107 @@ interface ConfirmationEmailParams {
   businessType?: string;
 }
 
+export interface MailOverride {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+}
+
 let transport: Transporter | null = null;
+let override: MailOverride | null = null;
+let replyToAddress = '';
+
+/** Configuración de correo guardada desde el panel (null = usar variables de entorno). */
+export function setMailOverride(cfg: MailOverride | null): void {
+  override = cfg;
+  transport = null;
+}
+
+export function setMailReplyTo(email: string): void {
+  replyToAddress = stripHeaderNewlines(email || '');
+}
+
+function replyToOpt(): { replyTo?: string } {
+  return replyToAddress ? { replyTo: replyToAddress } : {};
+}
+
+export function mailSource(): 'panel' | 'server' | 'none' {
+  if (override) return 'panel';
+  return process.env.SMTP_USER && process.env.SMTP_PASS ? 'server' : 'none';
+}
 
 export function isMailConfigured(): boolean {
-  return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+  return mailSource() !== 'none';
+}
+
+function buildTransport(cfg: MailOverride): Transporter {
+  return createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.port === 465,
+    auth: { user: cfg.user, pass: cfg.pass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
+  });
+}
+
+function activeConfig(): MailOverride {
+  if (override) return override;
+  return {
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: Number(process.env.SMTP_PORT || 465),
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+  };
 }
 
 function getTransport(): Transporter {
   if (!isMailConfigured()) {
-    throw new Error('El envío de correo no está configurado en el servidor (SMTP_USER / SMTP_PASS).');
+    throw new Error('El envío de correo no está configurado.');
   }
   if (!transport) {
-    const port = Number(process.env.SMTP_PORT || 465);
-    transport = createTransport({
-      host: process.env.SMTP_HOST || 'smtp.gmail.com',
-      port,
-      secure: port === 465,
-      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-    });
+    transport = buildTransport(activeConfig());
   }
   return transport;
 }
 
 function fromAddress(): string {
-  return stripHeaderNewlines(process.env.SMTP_FROM || process.env.SMTP_USER || '');
+  const raw = stripHeaderNewlines(override ? override.user : process.env.SMTP_FROM || process.env.SMTP_USER || '');
+  const match = raw.match(/<([^>]+)>/);
+  return (match ? match[1] : raw).trim();
+}
+
+export function friendlyMailError(err: unknown): string {
+  const e = err as { code?: string; responseCode?: number };
+  if (e?.code === 'EAUTH' || e?.responseCode === 535) {
+    return 'El servidor rechazó el usuario o la contraseña. En Gmail debes usar una contraseña de aplicación (no la contraseña normal) y tener activada la verificación en dos pasos.';
+  }
+  if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ENOTFOUND', 'ECONNREFUSED', 'EDNS'].includes(e?.code || '')) {
+    return 'No se pudo conectar con el servidor de correo. Revisa el servidor y el puerto.';
+  }
+  return 'No se pudo validar la configuración de correo.';
+}
+
+export async function verifyMailConfig(cfg: MailOverride): Promise<void> {
+  const t = buildTransport(cfg);
+  try {
+    await t.verify();
+  } finally {
+    t.close();
+  }
+}
+
+export async function sendTestEmail(to: string, clinicName: string): Promise<void> {
+  const name = stripHeaderNewlines(clinicName);
+  await getTransport().sendMail({
+    from: { name, address: fromAddress() },
+    ...replyToOpt(),
+    to,
+    subject: `Prueba de correo · ${name}`,
+    text: 'Este es un correo de prueba. Si lo recibes, el envío de correos de tu sistema de reservas funciona correctamente.',
+  });
 }
 
 export async function sendClinicNotificationEmail(
@@ -147,6 +224,7 @@ export async function sendClinicNotificationEmail(
 
   const info = await getTransport().sendMail({
     from: { name: safeClinicName, address: fromAddress() },
+    ...replyToOpt(),
     to: safeTo,
     subject: stripHeaderNewlines(subjectText),
     html: htmlBody,
@@ -226,6 +304,7 @@ export async function sendBookingReceivedEmail(
 
   const info = await getTransport().sendMail({
     from: { name: stripHeaderNewlines(params.clinicName), address: fromAddress() },
+    ...replyToOpt(),
     to: stripHeaderNewlines(params.patientEmail),
     subject: stripHeaderNewlines(`Reserva recibida (${params.bookingCode}) - ${params.clinicName}`),
     html,

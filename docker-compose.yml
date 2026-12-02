@@ -35,6 +35,7 @@ services:
       SQL_ADMIN_USER: ${SQL_ADMIN_USER:-clinic_admin}
       SQL_ADMIN_PASSWORD: ${SQL_ADMIN_PASSWORD:-changeme_strong_password}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      SECRETS_KEY: ${SECRETS_KEY:-}
       CLINIC_TIMEZONE: ${CLINIC_TIMEZONE:-America/La_Paz}
       SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
       SMTP_PORT: ${SMTP_PORT:-465}

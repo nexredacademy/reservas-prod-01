@@ -13,12 +13,16 @@ import {
   clinicSettings,
   doctors,
   galleryItems,
-  specialties,
+  specialties, mailSettings,
 } from './src/db/schema.ts';
 import { ensureInitialSeed } from './src/db/seed.ts';
 import { AuthRequest, requireAdmin } from './src/middleware/auth.ts';
 import { generateTimeSlotsForDate, validateScheduleJson } from './src/lib/schedule.ts';
-import { isMailConfigured, sendBookingReceivedEmail, sendClinicNotificationEmail } from './src/lib/mail.ts';
+import {
+  isMailConfigured, sendBookingReceivedEmail, sendClinicNotificationEmail,
+  setMailOverride, setMailReplyTo, mailSource, verifyMailConfig, friendlyMailError, sendTestEmail,
+} from './src/lib/mail.ts';
+import { encryptSecret, decryptSecret, hasSecretsKey } from './src/lib/secrets.ts';
 import { isBusinessType } from './src/lib/vocabulary.ts';
 import { clinicNow } from './src/lib/time.ts';
 import {
@@ -675,6 +679,130 @@ app.get('/api/admin/appointments/:id/receipt', requireAdmin, async (req: AuthReq
   }
 });
 
+async function refreshMailContext(): Promise<void> {
+  try {
+    const [row] = await db.select().from(mailSettings).limit(1);
+    if (row && row.smtpUser && row.passEnc) {
+      setMailOverride({
+        host: row.smtpHost,
+        port: row.smtpPort,
+        user: row.smtpUser,
+        pass: decryptSecret(row.passEnc),
+      });
+    } else {
+      setMailOverride(null);
+    }
+    const [st] = await db.select({ contactEmail: clinicSettings.contactEmail }).from(clinicSettings).limit(1);
+    setMailReplyTo(st?.contactEmail || '');
+  } catch (error) {
+    console.error('No se pudo cargar la configuración de correo:', error);
+  }
+}
+void refreshMailContext();
+
+app.get('/api/admin/mail-settings', requireAdmin, async (_req: AuthRequest, res) => {
+  try {
+    const [row] = await db.select().from(mailSettings).limit(1);
+    res.json({
+      source: mailSource(),
+      host: row?.smtpHost || 'smtp.gmail.com',
+      port: row?.smtpPort || 465,
+      user: row?.smtpUser || '',
+      hasPassword: Boolean(row?.passEnc),
+      encryptionReady: hasSecretsKey(),
+    });
+  } catch (error) {
+    console.error('Error leyendo configuración de correo:', error);
+    res.status(500).json({ error: 'No se pudo cargar la configuración de correo.' });
+  }
+});
+
+app.put('/api/admin/mail-settings', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    if (!hasSecretsKey()) {
+      return res.status(500).json({ error: 'El servidor no tiene configurada la clave de cifrado (SECRETS_KEY).' });
+    }
+    const body = req.body || {};
+    const host = sanitizeText(body.host, 200).toLowerCase();
+    const user = sanitizeText(body.user, 180);
+    const portRaw = Number(body.port);
+    const port = Number.isInteger(portRaw) && portRaw > 0 && portRaw < 65536 ? portRaw : 465;
+    const passIn =
+      typeof body.pass === 'string'
+        ? host.includes('gmail') ? body.pass.replace(/\s+/g, '') : body.pass.trim()
+        : '';
+
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) {
+      return res.status(400).json({ error: 'El servidor de correo no es válido (ejemplo: smtp.gmail.com).' });
+    }
+    if (!isValidEmail(user)) {
+      return res.status(400).json({ error: 'El correo de envío no es válido.' });
+    }
+
+    const [existing] = await db.select().from(mailSettings).limit(1);
+    let passPlain = passIn;
+    if (!passPlain) {
+      if (!existing?.passEnc) {
+        return res.status(400).json({ error: 'Ingresa la contraseña de aplicación.' });
+      }
+      passPlain = decryptSecret(existing.passEnc);
+    }
+
+    try {
+      await verifyMailConfig({ host, port, user, pass: passPlain });
+    } catch (err) {
+      return res.status(400).json({ error: friendlyMailError(err) });
+    }
+
+    const values = {
+      smtpHost: host,
+      smtpPort: port,
+      smtpUser: user,
+      passEnc: passIn ? encryptSecret(passIn) : existing?.passEnc ?? '',
+      updatedAt: new Date(),
+    };
+    if (existing) {
+      await db.update(mailSettings).set(values).where(eq(mailSettings.id, existing.id));
+    } else {
+      await db.insert(mailSettings).values(values);
+    }
+    await refreshMailContext();
+    res.json({ ok: true, source: mailSource(), host, port, user, hasPassword: true });
+  } catch (error) {
+    console.error('Error guardando configuración de correo:', error);
+    res.status(500).json({ error: 'No se pudo guardar la configuración de correo.' });
+  }
+});
+
+app.delete('/api/admin/mail-settings', requireAdmin, async (_req: AuthRequest, res) => {
+  try {
+    await db.delete(mailSettings);
+    await refreshMailContext();
+    res.json({ ok: true, source: mailSource() });
+  } catch (error) {
+    console.error('Error eliminando configuración de correo:', error);
+    res.status(500).json({ error: 'No se pudo eliminar la configuración de correo.' });
+  }
+});
+
+app.post('/api/admin/mail-settings/test', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    if (!isMailConfigured()) {
+      return res.status(400).json({ error: 'No hay un correo de envío configurado.' });
+    }
+    const to = sanitizeText(req.body?.to, 180);
+    if (!isValidEmail(to)) {
+      return res.status(400).json({ error: 'El correo de destino no es válido.' });
+    }
+    const [st] = await db.select({ clinicName: clinicSettings.clinicName }).from(clinicSettings).limit(1);
+    await sendTestEmail(to, st?.clinicName || 'Reservas');
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Error enviando correo de prueba:', error);
+    res.status(502).json({ error: friendlyMailError(error) });
+  }
+});
+
 app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
   try {
     await ensureInitialSeed();
@@ -807,6 +935,7 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
       .where(eq(clinicSettings.id, existing[0].id))
       .returning();
 
+    void refreshMailContext();
     res.json({ settings: updated[0] });
   } catch (error) {
     console.error('Error updating clinic settings:', error);

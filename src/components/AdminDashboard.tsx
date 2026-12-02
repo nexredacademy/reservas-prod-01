@@ -37,6 +37,7 @@ import {
 import { buildWhatsappLink } from '../lib/whatsapp';
 import { BUSINESS_TYPES, vocabFor } from '../lib/vocabulary';
 import { compressImageFileToDataUrl, DAY_LABELS, formatCurrency } from '../lib/imageUpload';
+import MailSettingsCard from './MailSettingsCard';
 import { SafeImage } from './SafeImage';
 
 interface AdminDashboardProps {
@@ -1730,6 +1731,8 @@ export function AdminDashboard({ onBackToLanding, onDataUpdated }: AdminDashboar
                   ))}
                 </select>
               </div>
+
+              <MailSettingsCard authorizedFetch={authorizedFetch} defaultTo={firebaseUser?.email ?? ''} />
 
               {/* Reservas sin pago */}
               <div className="bg-white border border-[var(--clinic-border)] rounded-lg p-6 space-y-3">

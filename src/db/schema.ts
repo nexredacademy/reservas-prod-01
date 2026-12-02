@@ -55,6 +55,15 @@ export const clinicSettings = pgTable('clinic_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const mailSettings = pgTable('mail_settings', {
+  id: serial('id').primaryKey(),
+  smtpHost: text('smtp_host').notNull().default('smtp.gmail.com'),
+  smtpPort: integer('smtp_port').notNull().default(465),
+  smtpUser: text('smtp_user').notNull().default(''),
+  passEnc: text('pass_enc').notNull().default(''),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const specialties = pgTable('specialties', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),

@@ -50,6 +50,13 @@
       "when": 1796100276266,
       "tag": "0006_certain_amazoness",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796145910389,
+      "tag": "0007_early_wolverine",
+      "breakpoints": true
     }
   ]
 }
